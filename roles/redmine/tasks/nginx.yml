@@ -49,32 +49,31 @@
     redmine_locations: "{{ redmine_locations + redmine_no_register_location }}"
   when: redmine_instance.no_access_for_register | default(redmine_no_access_for_register) | bool
 
+# The tools get their own basic auth (or the block) also with
+# access_protection: a vhost wide auth can be lifted for auth_basic_allow_ips,
+# a location level auth_basic overrides it.
 - name: Add pghero location - {{ redmine_instance_name }}
   ansible.builtin.set_fact:
     redmine_locations: "{{ redmine_locations + redmine_pghero_locations }}"
   when:
-    - not access_protection
     - active_pghero
 
 - name: Add pg_extras location - {{ redmine_instance_name }}
   ansible.builtin.set_fact:
     redmine_locations: "{{ redmine_locations + redmine_pg_extras_locations }}"
   when:
-    - not access_protection
     - active_pg_extras
 
 - name: Block pghero location - {{ redmine_instance_name }}
   ansible.builtin.set_fact:
     redmine_locations: "{{ redmine_locations + redmine_pghero_blocked_locations }}"
   when:
-    - not access_protection
     - blocked_pghero
 
 - name: Block pg_extras location - {{ redmine_instance_name }}
   ansible.builtin.set_fact:
     redmine_locations: "{{ redmine_locations + redmine_pg_extras_blocked_locations }}"
   when:
-    - not access_protection
     - blocked_pg_extras
 
 - name: Add custom instance locations - {{ redmine_instance_name }}

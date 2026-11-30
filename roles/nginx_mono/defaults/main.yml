@@ -270,11 +270,13 @@ nginx_real_ip_from: []
 # nginx passes the address on as X-Forwarded-For and drops Client-IP.
 nginx_real_ip_header: X-Forwarded-For
 # Per vhost (in the service config, not a role variable): auth_basic_allow_ips
-# lists addresses or networks that skip the basic auth of vhost_users, e.g.
-# the office network of a customer on a test instance. Everybody else is
-# still asked. Behind a proxy it needs nginx_real_ip_from, otherwise the
-# proxy address counts. Locations with their own auth_basic (e.g. Redmine
-# /pghero) keep asking everybody. Include mode refuses it.
+# lists IPv4/IPv6 addresses or networks (at most /8 or /16 wide) that skip the
+# basic auth of vhost_users, e.g. the office network of a customer on a test
+# instance. Everybody else is still asked. Behind a proxy it needs
+# nginx_real_ip_from, otherwise the proxy address counts. Locations with
+# their own auth_basic keep asking everybody, so give sensitive locations one
+# (the redmine role does it for /pghero and /pg_extras). The role stops if
+# the list has no basic auth to lift, and in include mode.
 #   auth_basic_allow_ips:
 #     - 192.0.2.10
 #     - 2001:db8::/48

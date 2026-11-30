@@ -7,16 +7,19 @@
 # Clients from allow_ips skip the basic auth of vhost_users. nginx takes the
 # realm from a geo variable, the value "off" turns auth_basic off.
 
+# Only IPv4/IPv6 addresses and networks: a geo keyword like "default" or a
+# network like 0.0.0.0/0 would lift the basic auth for every client.
 - name: Validate auth_basic_allow_ips entries
   vars:
-    _bad_allow_ips: "{{ (instance.auth_basic_allow_ips | default([]))
-                        | map('string')
-                        | select('search', '[;{}\"\\s]')
-                        | list }}"
+    _allow_ips: "{{ instance.auth_basic_allow_ips | default([]) | map('string') | list }}"
+    _no_address: "{{ _allow_ips | reject('match', '^([0-9]{1,3}(\\.[0-9]{1,3}){3}|[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*)(/[0-9]{1,3})?$') | list }}"
+    _too_wide_ipv4: "{{ _allow_ips | select('match', '^[0-9.]+/[0-7]$') | list }}"
+    _too_wide_ipv6: "{{ _allow_ips | select('match', '^[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*/([0-9]|1[0-5])$') | list }}"
+    _bad_allow_ips: "{{ _no_address + _too_wide_ipv4 + _too_wide_ipv6 }}"
   ansible.builtin.fail:
     msg: >-
-      nginx_mono auth_basic_allow_ips entries must be single addresses or
-      networks without ';', braces, quotes or whitespace.
+      nginx_mono auth_basic_allow_ips entries must be IPv4 or IPv6 addresses
+      or networks, at most /8 (IPv4) or /16 (IPv6) wide.
       Offending entries: {{ _bad_allow_ips }}
   when: _bad_allow_ips | length > 0
 
@@ -36,10 +39,23 @@
     _with_users: "{{ instance.vhost_users | default([]) | length > 0 }}"
     # Server level auth needs auth_basic_realm, the proxy location always has auth
     _auth_used: "{{ instance.auth_basic_realm is defined or instance.proxy_pass | default('') | length > 0 }}"
-    _htpasswd_name: "{{ instance.htpasswd_name | default(nginx_mono_service_name | default(instance.name)) }}"
+    # The vhost file name, unique on the host. nginx compares variable names
+    # case-insensitively, a second geo with the same name would silently win.
+    _vhost_name: "{{ nginx_mono_service_name | default(instance.name) }}"
   ansible.builtin.set_fact:
     nginx_auth_basic_config:
       allow_ips: "{{ _allow_ips }}"
       geo: "{{ _allow_ips | length > 0 and _with_users and _auth_used }}"
-      geo_var: "$auth_basic_{{ _htpasswd_name | regex_replace('[^A-Za-z0-9_]', '_') }}"
+      geo_var: "$auth_basic_{{ _vhost_name | lower | regex_replace('[^a-z0-9_]', '_') }}"
       realm: "{{ instance.auth_basic_realm | default('Restricted access only') }}"
+
+# An allow list without a basic auth to lift would give false confidence
+- name: Fail if auth_basic_allow_ips has no effect
+  ansible.builtin.fail:
+    msg: >-
+      nginx_mono auth_basic_allow_ips has no effect: it needs vhost_users and
+      auth_basic_realm (or proxy_pass). In the redmine role set
+      access_protection for the instance.
+  when:
+    - nginx_auth_basic_config.allow_ips | length > 0
+    - not nginx_auth_basic_config.geo

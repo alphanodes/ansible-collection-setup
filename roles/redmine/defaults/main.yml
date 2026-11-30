@@ -371,7 +371,7 @@ redmine_no_register_location:
   - name: '~* "^/account/register"'
     action: "deny all"
 
-# pghero location with basic auth (when access_protection is disabled)
+# pghero location with its own basic auth, also with access_protection
 redmine_pghero_locations:
   - name: "/pghero"
     raw_actions:
@@ -379,7 +379,7 @@ redmine_pghero_locations:
       - "auth_basic_user_file {{ htpasswd_file | default('/etc/nginx/.htpasswd_redmine') }};"
       - "try_files $uri @puma;"
 
-# pg_extras location with basic auth (when access_protection is disabled)
+# pg_extras location with its own basic auth, also with access_protection
 redmine_pg_extras_locations:
   - name: "/pg_extras"
     raw_actions:

@@ -492,34 +492,44 @@
           letsencrypt: false
 
   post_tasks:
-    # An entry that would smuggle another directive into the geo block must
+    # Entries that would lift the basic auth for everybody or smuggle another
+    # directive into the geo block, and an allow list without effect, must
     # stop the role before anything is written
-    - name: Test that an invalid auth_basic_allow_ips entry stops the role
-      block:
-        - name: Run nginx_mono with an invalid auth_basic_allow_ips entry
-          ansible.builtin.include_role:
-            name: alphanodes.setup.nginx_mono
-          vars:
-            nginx_mono_service_name: auth_allow_invalid_test
-            nginx_mono_service_enabled: true
-            nginx_mono_service_config:
-              server_name: auth-allow-invalid.local
-              root: /srv/auth_allow_test
-              vhost_users:
-                - user: allow_user
-                  password: allow_pass
-              auth_basic_realm: "Restricted access only"
-              auth_basic_allow_ips:
-                - "192.0.2.1 off; 0.0.0.0/0"
-              vhost_for_zabbix: false
-              letsencrypt: false
-
-        - name: Fail because the invalid entry was accepted
-          ansible.builtin.fail:
-            msg: nginx_mono accepted an invalid auth_basic_allow_ips entry
-      rescue:
-        - name: Verify the role stopped at the auth_basic_allow_ips validation
-          ansible.builtin.assert:
-            that:
-              - ansible_failed_result.msg is search('auth_basic_allow_ips entries must be single addresses')
-            fail_msg: "Unexpected failure: {{ ansible_failed_result.msg | default(ansible_failed_result) }}"
+    - name: Assert invalid auth_basic_allow_ips configurations stop the role
+      ansible.builtin.include_tasks: tasks/assert_auth_allow_failure.yml
+      loop:
+        - name: directive in an entry
+          key: directive
+          config: "{{ auth_allow_invalid_base | combine({'auth_basic_allow_ips': ['192.0.2.1 off; 0.0.0.0/0']}) }}"
+          expect_msg: must be IPv4 or IPv6 addresses
+        - name: geo keyword default
+          key: default
+          config: "{{ auth_allow_invalid_base | combine({'auth_basic_allow_ips': ['default']}) }}"
+          expect_msg: must be IPv4 or IPv6 addresses
+        - name: every IPv4 address
+          key: ipv4_all
+          config: "{{ auth_allow_invalid_base | combine({'auth_basic_allow_ips': ['0.0.0.0/0']}) }}"
+          expect_msg: must be IPv4 or IPv6 addresses
+        - name: every IPv6 address
+          key: ipv6_all
+          config: "{{ auth_allow_invalid_base | combine({'auth_basic_allow_ips': ['::/0']}) }}"
+          expect_msg: must be IPv4 or IPv6 addresses
+        - name: no basic auth to lift
+          key: no_effect
+          config: "{{ auth_allow_invalid_base | combine({'vhost_users': []}) }}"
+          expect_msg: has no effect
+      loop_control:
+        loop_var: tc
+        label: "{{ tc.name }}"
+      vars:
+        auth_allow_invalid_base:
+          server_name: auth-allow-invalid.local
+          root: /srv/auth_allow_test
+          vhost_users:
+            - user: allow_user
+              password: allow_pass
+          auth_basic_realm: "Restricted access only"
+          auth_basic_allow_ips:
+            - 192.0.2.1
+          vhost_for_zabbix: false
+          letsencrypt: false

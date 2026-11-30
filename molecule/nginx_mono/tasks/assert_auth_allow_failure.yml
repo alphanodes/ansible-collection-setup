@@ -1,0 +1,26 @@
+---
+# Runs nginx_mono for one auth_basic_allow_ips case that must stop the role,
+# and checks that it stops for the expected reason before a vhost is written.
+- name: "Expect failure - {{ tc.name }}"
+  block:
+    - name: "Run nginx_mono - {{ tc.name }}"
+      ansible.builtin.include_role:
+        name: alphanodes.setup.nginx_mono
+      vars:
+        nginx_mono_service_name: "auth_allow_invalid_{{ tc.key }}"
+        nginx_mono_service_enabled: true
+        nginx_mono_service_config: "{{ tc.config }}"
+
+    - name: "Assert - {{ tc.name }}"
+      ansible.builtin.fail:
+        msg: "{{ tc.name }}: expected a failure, but nginx_mono accepted the configuration"
+
+  rescue:
+    - name: "Assert failure reason - {{ tc.name }}"
+      ansible.builtin.assert:
+        that:
+          - tc.expect_msg in ansible_failed_result.msg | default('')
+        fail_msg: >-
+          {{ tc.name }}: failed for the wrong reason:
+          {{ ansible_failed_result.msg | default('no message') }}
+        success_msg: "{{ tc.name }}: OK"

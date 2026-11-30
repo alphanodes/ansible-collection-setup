@@ -386,6 +386,30 @@
     - name: Build the vhost of the test instance with the role nginx tasks
       ansible.builtin.include_tasks: "{{ redmine_nginx_file }}"
 
+    # Access protection lifted for 127.0.0.1 with auth_basic_allow_ips: the
+    # database tools keep their own basic auth for every client
+    - name: Derive facts for the protected test instance
+      ansible.builtin.include_tasks: "{{ redmine_set_instance_vars_file }}"
+      vars:
+        r_instance:
+          key: protectedvhost
+          value:
+            server_name: protected.local
+            adapter: postgresql
+            plugins: []
+            access_protection: true
+            vhost_users:
+              - user: protect_user
+                password: protect_pass
+            auth_basic_allow_ips:
+              - 127.0.0.1
+            vhost_for_zabbix: false
+            letsencrypt: false
+            vhost_ssl_cert: redmine
+
+    - name: Build the vhost of the protected test instance with the role nginx tasks
+      ansible.builtin.include_tasks: "{{ redmine_nginx_file }}"
+
     # --- robots.txt template, checked in verify.yml ---
     - name: Render robots.txt per case
       ansible.builtin.include_tasks: tasks/render_robots_txt.yml

@@ -1182,10 +1182,10 @@
     - name: Verify auth_allow_test takes the realm from the geo variable
       ansible.builtin.assert:
         that:
-          - auth_allow_conf is search('geo \\$auth_basic_redmine_auth_allow \\{')
+          - auth_allow_conf is search('geo \\$auth_basic_auth_allow_test \\{')
           - auth_allow_conf is search('default "Restricted access only";')
           - auth_allow_conf is search('192\\.0\\.2\\.1 off;')
-          - auth_allow_conf is search('auth_basic \\$auth_basic_redmine_auth_allow;')
+          - auth_allow_conf is search('auth_basic \\$auth_basic_auth_allow_test;')
           - auth_allow_conf is search('auth_basic_user_file /etc/nginx/\\.htpasswd_redmine_auth-allow;')
         fail_msg: "auth_basic_allow_ips not rendered as expected: {{ auth_allow_conf }}"
       vars:
@@ -1208,8 +1208,14 @@
       changed_when: false
       failed_when: auth_allow_requests.stdout != item.status
 
-    - name: Check that the vhost with the invalid auth_basic_allow_ips entry was not written
-      ansible.builtin.stat:
-        path: /etc/nginx/sites-available/auth_allow_invalid_test.conf
-      register: auth_allow_invalid_vhost
-      failed_when: auth_allow_invalid_vhost.stat.exists
+    - name: Find vhosts of the invalid auth_basic_allow_ips configurations
+      ansible.builtin.find:
+        paths: /etc/nginx/sites-available
+        patterns: "auth_allow_invalid_*"
+      register: auth_allow_invalid_vhosts
+
+    - name: Verify no vhost of an invalid auth_basic_allow_ips configuration was written
+      ansible.builtin.assert:
+        that:
+          - auth_allow_invalid_vhosts.matched == 0
+        fail_msg: "Written despite invalid configuration: {{ auth_allow_invalid_vhosts.files | map(attribute='path') | list }}"

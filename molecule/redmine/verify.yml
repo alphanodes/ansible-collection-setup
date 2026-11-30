@@ -209,6 +209,35 @@
           Unexpected status codes:
           {{ scanner_path_responses.results | map(attribute='item') | zip(scanner_path_responses.results | map(attribute='stdout')) | list }}
 
+    # protectedvhost (converge.yml): 127.0.0.1 skips the access protection,
+    # the database tools ask every client. The upstream does not run (502).
+    - name: Get the container address that is not on the allow list
+      ansible.builtin.shell: |
+        set -o pipefail
+        hostname -I | awk '{print $1}'
+      args:
+        executable: /bin/bash
+      register: protected_other_address
+      changed_when: false
+
+    - name: Request protectedvhost from allowed and other addresses
+      ansible.builtin.command:
+        argv: "{{ ['curl', '-sk', '-o', '/dev/null', '-w', '%{http_code}',
+                   '--resolve', 'protected.local:443:' + item.address] + item.args
+                  + ['https://protected.local' + item.path] }}"
+      loop:
+        - {name: allowed address, address: 127.0.0.1, path: /, args: [], status: '502'}
+        - {name: allowed address pghero, address: 127.0.0.1, path: /pghero, args: [], status: '401'}
+        - {name: allowed address pg_extras, address: 127.0.0.1, path: /pg_extras, args: [], status: '401'}
+        - {name: allowed address pghero with credentials, address: 127.0.0.1, path: /pghero, args: [-u, 'protect_user:protect_pass'], status: '502'}
+        - {name: other address, address: "{{ protected_other_address.stdout }}", path: /, args: [], status: '401'}
+        - {name: other address with credentials, address: "{{ protected_other_address.stdout }}", path: /, args: [-u, 'protect_user:protect_pass'], status: '502'}
+      loop_control:
+        label: "{{ item.name }}"
+      register: protected_requests
+      changed_when: false
+      failed_when: protected_requests.stdout != item.status
+
     - name: Check PostgreSQL is running
       ansible.builtin.command: systemctl is-active postgresql
       register: pg_status
