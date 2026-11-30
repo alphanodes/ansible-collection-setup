@@ -1,0 +1,45 @@
+---
+# Calculate the basic auth configuration of a vhost (auth_basic_allow_ips)
+# Used by both instance.yml (instance from the loop) and service.yml (instance
+# passed as nginx_mono_instance). The fact is set on every run, so a vhost
+# never inherits the value of the one before it.
+#
+# Clients from allow_ips skip the basic auth of vhost_users. nginx takes the
+# realm from a geo variable, the value "off" turns auth_basic off.
+
+- name: Validate auth_basic_allow_ips entries
+  vars:
+    _bad_allow_ips: "{{ (instance.auth_basic_allow_ips | default([]))
+                        | map('string')
+                        | select('search', '[;{}\"\\s]')
+                        | list }}"
+  ansible.builtin.fail:
+    msg: >-
+      nginx_mono auth_basic_allow_ips entries must be single addresses or
+      networks without ';', braces, quotes or whitespace.
+      Offending entries: {{ _bad_allow_ips }}
+  when: _bad_allow_ips | length > 0
+
+- name: Fail if auth_basic_allow_ips is used in include mode
+  ansible.builtin.fail:
+    msg: >-
+      nginx_mono auth_basic_allow_ips is not available in include mode, the
+      geo block it needs cannot be placed inside the server block of another
+      vhost.
+  when:
+    - nginx_mono_include_mode | default(false)
+    - instance.auth_basic_allow_ips | default([]) | length > 0
+
+- name: Calculate basic auth configuration
+  vars:
+    _allow_ips: "{{ instance.auth_basic_allow_ips | default([]) }}"
+    _with_users: "{{ instance.vhost_users | default([]) | length > 0 }}"
+    # Server level auth needs auth_basic_realm, the proxy location always has auth
+    _auth_used: "{{ instance.auth_basic_realm is defined or instance.proxy_pass | default('') | length > 0 }}"
+    _htpasswd_name: "{{ instance.htpasswd_name | default(nginx_mono_service_name | default(instance.name)) }}"
+  ansible.builtin.set_fact:
+    nginx_auth_basic_config:
+      allow_ips: "{{ _allow_ips }}"
+      geo: "{{ _allow_ips | length > 0 and _with_users and _auth_used }}"
+      geo_var: "$auth_basic_{{ _htpasswd_name | regex_replace('[^A-Za-z0-9_]', '_') }}"
+      realm: "{{ instance.auth_basic_realm | default('Restricted access only') }}"

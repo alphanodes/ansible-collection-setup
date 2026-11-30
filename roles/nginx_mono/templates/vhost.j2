@@ -2,6 +2,17 @@
 # nginx {{ nginx_mono_service_name | default(instance.name) }} vhost configuration
 
 {% include 'includes/upstream.inc.j2' %}
+{# Clients from auth_basic_allow_ips skip the basic auth of vhost_users,
+   see tasks/calculate_auth_basic.yml #}
+{% if nginx_auth_basic_config.geo %}
+geo {{ nginx_auth_basic_config.geo_var }} {
+  default "{{ nginx_auth_basic_config.realm }}";
+{% for ip in nginx_auth_basic_config.allow_ips %}
+  {{ ip }} off;
+{% endfor %}
+}
+
+{% endif %}
 {# When vhost_default is true AND server_name is defined, we use a separate redirect server block
    (with default_server) instead of putting default_server on the main vhost. This ensures unknown
    hosts get redirected to the canonical server_name instead of being served directly.
@@ -185,7 +196,11 @@ server {
    Note: Static sites (like element_web) need explicit auth_basic_realm if protection is desired. #}
 {% if not nginx_mono_include_mode and not (instance.proxy_pass is defined and instance.proxy_pass | length > 0) and instance.auth_basic_realm is defined and instance.vhost_users is defined and instance.vhost_users | length > 0 %}
   # access protection (server level - protects entire vhost)
+{% if nginx_auth_basic_config.geo %}
+  auth_basic {{ nginx_auth_basic_config.geo_var }};
+{% else %}
   auth_basic "{{ instance.auth_basic_realm }}";
+{% endif %}
   auth_basic_user_file /etc/nginx/.htpasswd_{{ instance.htpasswd_name | default(nginx_mono_service_name | default(instance.name)) }};
 
 {% endif %}

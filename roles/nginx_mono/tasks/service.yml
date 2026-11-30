@@ -47,6 +47,11 @@
 - name: Calculate listen configuration for service
   ansible.builtin.include_tasks: calculate_listen_config.yml
 
+- name: Calculate basic auth configuration for service
+  ansible.builtin.include_tasks: calculate_auth_basic.yml
+  vars:
+    instance: "{{ nginx_mono_instance }}"
+
 # Common tasks for both modes (vhost and include)
 - name: Setup Basic Auth for service
   community.general.htpasswd:

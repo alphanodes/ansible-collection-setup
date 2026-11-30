@@ -6,6 +6,9 @@
 - name: Calculate listen configuration for instance
   ansible.builtin.include_tasks: calculate_listen_config.yml
 
+- name: Calculate basic auth configuration for instance
+  ansible.builtin.include_tasks: calculate_auth_basic.yml
+
 - name: Include monitoring tasks for instance
   ansible.builtin.include_tasks: monitoring.yml
   when: instance.vhost_for_zabbix | default(false) | bool

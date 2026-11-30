@@ -1172,3 +1172,44 @@
           - user_id_log.stdout is search('"GET /user-id HTTP/1.1" 200 .* uid=42$', multiline=True)
           - user_id_log.stdout is search('"GET /user-id-anonymous HTTP/1.1" 200 .* uid=-$', multiline=True)
         fail_msg: "Redmine user ID not logged as expected: {{ user_id_log.stdout }}"
+
+    # auth_basic_allow_ips tests (Test 16 and 17)
+    - name: Read auth_allow_test vhost
+      ansible.builtin.slurp:
+        src: /etc/nginx/sites-available/auth_allow_test.conf
+      register: auth_allow_vhost
+
+    - name: Verify auth_allow_test takes the realm from the geo variable
+      ansible.builtin.assert:
+        that:
+          - auth_allow_conf is search('geo \\$auth_basic_redmine_auth_allow \\{')
+          - auth_allow_conf is search('default "Restricted access only";')
+          - auth_allow_conf is search('192\\.0\\.2\\.1 off;')
+          - auth_allow_conf is search('auth_basic \\$auth_basic_redmine_auth_allow;')
+          - auth_allow_conf is search('auth_basic_user_file /etc/nginx/\\.htpasswd_redmine_auth-allow;')
+        fail_msg: "auth_basic_allow_ips not rendered as expected: {{ auth_allow_conf }}"
+      vars:
+        auth_allow_conf: "{{ auth_allow_vhost.content | b64decode }}"
+
+    - name: Request auth_allow_test and auth_allow_proxy_test as clients
+      ansible.builtin.command:
+        argv: "{{ ['curl', '-s', '-o', '/dev/null', '-w', '%{http_code}', '-H', 'Host: ' + item.host] + item.args + ['http://127.0.0.1/'] }}"
+      loop:
+        - { name: allowed address, host: auth-allow.local, args: [--interface, 192.0.2.1], status: '200' }
+        - { name: other address, host: auth-allow.local, args: [], status: '401' }
+        - { name: other address with credentials, host: auth-allow.local, args: [-u, 'allow_user:allow_pass'], status: '200' }
+        - { name: allowed address from trusted proxy, host: auth-allow.local, args: [-H, 'Client-IP: 192.0.2.1'], status: '200' }
+        - { name: other address from trusted proxy, host: auth-allow.local, args: [-H, 'Client-IP: 192.0.2.10'], status: '401' }
+        - { name: allowed address (proxy location), host: auth-allow-proxy.local, args: [--interface, 192.0.2.1], status: '200' }
+        - { name: other address (proxy location), host: auth-allow-proxy.local, args: [], status: '401' }
+      loop_control:
+        label: "{{ item.host }}: {{ item.name }}"
+      register: auth_allow_requests
+      changed_when: false
+      failed_when: auth_allow_requests.stdout != item.status
+
+    - name: Check that the vhost with the invalid auth_basic_allow_ips entry was not written
+      ansible.builtin.stat:
+        path: /etc/nginx/sites-available/auth_allow_invalid_test.conf
+      register: auth_allow_invalid_vhost
+      failed_when: auth_allow_invalid_vhost.stat.exists

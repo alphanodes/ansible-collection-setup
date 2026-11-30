@@ -110,6 +110,7 @@
       vhost_default: "{{ redmine_instance.vhost_default | default(redmine_vhost_default) }}"
       vhost_for_zabbix: "{{ redmine_instance.vhost_for_zabbix | default(redmine_vhost_for_zabbix) }}"
       vhost_users: "{{ redmine_instance.vhost_users | default(redmine_default_vhost_users) if (access_protection or active_pghero or active_pg_extras) else [] }}"
+      auth_basic_allow_ips: "{{ redmine_instance.auth_basic_allow_ips | default([]) }}"
       vhost_includes: "{{ redmine_instance.vhost_includes | default([]) }}"
       letsencrypt: "{{ redmine_instance.letsencrypt | default(false) }}"
       letsencrypt_cert: "{{ redmine_instance.letsencrypt_cert | default(omit) }}"

@@ -97,6 +97,9 @@ redmine_session_store: 'redis'
 
 # if instance.vhost_users is defined, use access protection
 # NOTE: can be disabled to use protection for e.g. pghero only
+# instance.auth_basic_allow_ips lists addresses or networks that skip the
+# access protection, e.g. the office of a customer on a test instance
+# (see auth_basic_allow_ips in the nginx_mono role)
 redmine_access_protection: false
 
 redmine_default_vhost_users: []
