@@ -9,14 +9,28 @@ zabbix_export:
       template: Redmine
       name: Redmine
       description: |
-        Alerts on errors in the Redmine log of the puma-{$REDMINE_USER} service.
-        Set {$REDMINE_USER} as global macro and override it on hosts with
-        another Redmine user.
+        Alerts on errors in the Redmine log of the puma-{$REDMINE_USER} service
+        and on security patterns in the reporting log entries of
+        redmine_reporting, which it writes with fields to the journal of that
+        service. Set {$REDMINE_USER} as global macro and override it on hosts
+        with another Redmine user.
+
+        Security patterns, counted over {$REDMINE.SEC.LOOKBACK}:
+        - memberships of one user added and removed with an API key (REST API
+          or MCP), each removed within {$REDMINE.SEC.MEMBER.WINDOW}
+        - failed sign ins with API keys from many addresses
+        - a sign in to an account that otherwise only uses its API key
+        The script reports raw counts, the thresholds are the macros below.
+        Override them on a host or disable a single trigger there. A security
+        alert resolves by itself once its events are older than the lookback,
+        it cannot be closed before. While it is open, a further event of its
+        pattern raises no new one: the reporting log of Redmine lists them all.
 
         This template requires:
-        - Zabbix agent with UserParameter redmine_log[*] configured by the
-          alphanodes.setup.zabbix_agent role (only on hosts with Redmine
-          installed)
+        - Zabbix agent with UserParameters redmine_log[*] and
+          redmine_security[*] configured by the alphanodes.setup.zabbix_agent
+          role (only on hosts with Redmine installed)
+        - redmine_reporting writing to the journal (reporting_use_syslog)
         - the Puma template imported before this one
       vendor:
         name: AlphaNodes
@@ -42,8 +56,257 @@ zabbix_export:
               name: 'Redmine errors'
               priority: WARNING
               manual_close: 'YES'
+        - uuid: ba5e05237a864f3cbc17dd917b045ffb
+          name: 'Redmine security: Get counters'
+          key: 'redmine_security[puma-{$REDMINE_USER},{$REDMINE.SEC.MEMBER.WINDOW},{$REDMINE.SEC.LOOKBACK}]'
+          delay: 5m
+          history: '0'
+          trends: '0'
+          value_type: TEXT
+          timeout: 10s
+          description: 'JSON of the redmine_security UserParameter: raw counts of the security patterns in the reporting log entries of the journal. Master item for the dependent security items. No triggers here: without history Zabbix cannot evaluate trigger functions on it.'
+          tags:
+            - tag: Application
+              value: Redmine
+            - tag: scope
+              value: security
+        - uuid: 6f2e975b53fc4211ab7e823c2f1806f4
+          name: 'Redmine security: Check working'
+          type: DEPENDENT
+          key: redmine.sec.ok
+          master_item:
+            key: 'redmine_security[puma-{$REDMINE_USER},{$REDMINE.SEC.MEMBER.WINDOW},{$REDMINE.SEC.LOOKBACK}]'
+          history: 7d
+          value_type: UNSIGNED
+          description: '1 when the script could read the journal, 0 on an error of the script or the agent (the item Check error tells which).'
+          preprocessing:
+            - type: CHECK_NOT_SUPPORTED
+              parameters:
+                - '-1'
+              error_handler: CUSTOM_VALUE
+              error_handler_params: '0'
+            - type: JSONPATH
+              parameters:
+                - '$.ok'
+              error_handler: CUSTOM_VALUE
+              error_handler_params: '0'
+          tags:
+            - tag: Application
+              value: Redmine
+            - tag: scope
+              value: security
+          triggers:
+            - uuid: 51a7bcf68b744d5e88f104cea6433c13
+              expression: 'nodata(/Redmine/redmine.sec.ok,{$REDMINE.SEC.NODATA})=1'
+              name: 'Redmine security: No data'
+              event_name: 'Redmine security: No data for {$REDMINE.SEC.NODATA}'
+              priority: WARNING
+              description: 'No security counters received. The agent cannot run the UserParameter redmine_security. Uses the dependent item redmine.sec.ok, because the master item keeps no history.'
+              manual_close: 'YES'
+              tags:
+                - tag: scope
+                  value: security
+        - uuid: 99666563341b49d4b660b8fd9f423a37
+          name: 'Redmine security: Check error'
+          type: DEPENDENT
+          key: redmine.sec.error
+          master_item:
+            key: 'redmine_security[puma-{$REDMINE_USER},{$REDMINE.SEC.MEMBER.WINDOW},{$REDMINE.SEC.LOOKBACK}]'
+          history: 7d
+          trends: '0'
+          value_type: CHAR
+          description: 'Error of the script (reading the journal), or a note when the agent could not run the check (UserParameter missing, timeout; the master item shows the reason). Empty while the check works.'
+          preprocessing:
+            - type: CHECK_NOT_SUPPORTED
+              parameters:
+                - '-1'
+              error_handler: CUSTOM_VALUE
+              error_handler_params: 'The agent could not run the check, see the master item Get counters'
+            - type: JSONPATH
+              parameters:
+                - '$.error'
+              error_handler: CUSTOM_VALUE
+              error_handler_params: ''
+          tags:
+            - tag: Application
+              value: Redmine
+            - tag: scope
+              value: security
+        - uuid: 08ccd332b17f46dd8b8c53ed729998a3
+          name: 'Redmine security: Short lived API memberships'
+          type: DEPENDENT
+          key: redmine.sec.member.short_lived
+          master_item:
+            key: 'redmine_security[puma-{$REDMINE_USER},{$REDMINE.SEC.MEMBER.WINDOW},{$REDMINE.SEC.LOOKBACK}]'
+          history: 7d
+          value_type: UNSIGNED
+          description: 'Highest number of memberships of one user added and removed with an API key (REST API or MCP), each removed within {$REDMINE.SEC.MEMBER.WINDOW}, counted over {$REDMINE.SEC.LOOKBACK}.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$.member.short_lived'
+          tags:
+            - tag: Application
+              value: Redmine
+            - tag: scope
+              value: security
+        - uuid: 7bf4c2eddb164c11bcb29bfee7973bdd
+          name: 'Redmine security: User of short lived API memberships'
+          type: DEPENDENT
+          key: redmine.sec.member.principal
+          master_item:
+            key: 'redmine_security[puma-{$REDMINE_USER},{$REDMINE.SEC.MEMBER.WINDOW},{$REDMINE.SEC.LOOKBACK}]'
+          history: 7d
+          trends: '0'
+          value_type: CHAR
+          description: 'The user with the most short lived API memberships, as "Name (ID)".'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$.member.principal'
+          tags:
+            - tag: Application
+              value: Redmine
+            - tag: scope
+              value: security
+        - uuid: 367229de72364ccdaa547d6b747d6352
+          name: 'Redmine security: Failed API key sign ins'
+          type: DEPENDENT
+          key: redmine.sec.apikey.failures
+          master_item:
+            key: 'redmine_security[puma-{$REDMINE_USER},{$REDMINE.SEC.MEMBER.WINDOW},{$REDMINE.SEC.LOOKBACK}]'
+          history: 7d
+          value_type: UNSIGNED
+          description: 'Failed sign ins with an API key over {$REDMINE.SEC.LOOKBACK}.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$.apikey.failures'
+          tags:
+            - tag: Application
+              value: Redmine
+            - tag: scope
+              value: security
+        - uuid: 691a239ffab14c56a5099f064b2f1aa9
+          name: 'Redmine security: Addresses of failed API key sign ins'
+          type: DEPENDENT
+          key: redmine.sec.apikey.ips
+          master_item:
+            key: 'redmine_security[puma-{$REDMINE_USER},{$REDMINE.SEC.MEMBER.WINDOW},{$REDMINE.SEC.LOOKBACK}]'
+          history: 7d
+          value_type: UNSIGNED
+          description: 'Distinct addresses of the failed sign ins with an API key over {$REDMINE.SEC.LOOKBACK}.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$.apikey.ips'
+          tags:
+            - tag: Application
+              value: Redmine
+            - tag: scope
+              value: security
+        - uuid: 6b581f06835446cc80cc6f86c62cc098
+          name: 'Redmine security: Sign ins to API accounts'
+          type: DEPENDENT
+          key: redmine.sec.account_login.count
+          master_item:
+            key: 'redmine_security[puma-{$REDMINE_USER},{$REDMINE.SEC.MEMBER.WINDOW},{$REDMINE.SEC.LOOKBACK}]'
+          history: 7d
+          value_type: UNSIGNED
+          description: 'Sign ins to accounts that otherwise only use their API key (reporting log type api_account_login) over {$REDMINE.SEC.LOOKBACK}.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$.account_login.count'
+          tags:
+            - tag: Application
+              value: Redmine
+            - tag: scope
+              value: security
+        - uuid: 3300e06f8e0e42e486d7c63411694bea
+          name: 'Redmine security: Last sign in to an API account'
+          type: DEPENDENT
+          key: redmine.sec.account_login.last
+          master_item:
+            key: 'redmine_security[puma-{$REDMINE_USER},{$REDMINE.SEC.MEMBER.WINDOW},{$REDMINE.SEC.LOOKBACK}]'
+          history: 7d
+          trends: '0'
+          value_type: CHAR
+          description: 'Value of the last api_account_login entry: the account with the dates of the last API key use and the sign in before.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$.account_login.last'
+          tags:
+            - tag: Application
+              value: Redmine
+            - tag: scope
+              value: security
+      macros:
+        - macro: '{$REDMINE.SEC.LOOKBACK}'
+          value: 1h
+          description: 'Period the security patterns are counted over. An alert stays open as long, then it resolves.'
+        - macro: '{$REDMINE.SEC.MEMBER.MIN}'
+          value: '3'
+          description: 'Short lived API memberships of one user that raise the alert.'
+        - macro: '{$REDMINE.SEC.MEMBER.WINDOW}'
+          value: 30m
+          description: 'A membership added and removed with an API key (REST API or MCP) within this time counts as short lived.'
+        - macro: '{$REDMINE.SEC.APIKEY.FAIL.MAX}'
+          value: '20'
+          description: 'Failed API key sign ins over the lookback above which the alert is raised, together with the addresses.'
+        - macro: '{$REDMINE.SEC.APIKEY.IPS.MAX}'
+          value: '10'
+          description: 'Distinct addresses of failed API key sign ins over the lookback above which the alert is raised. A broken integration fails from one or two addresses, scanners on a public instance stay below ten.'
+        - macro: '{$REDMINE.SEC.NODATA}'
+          value: 30m
+          description: 'Time without security counters after which an alert is raised.'
       tags:
         - tag: application
           value: redmine
         - tag: target
           value: application
+  triggers:
+    - uuid: d48079bc1a4d4efebac96a7017691942
+      expression: 'last(/Redmine/redmine.sec.ok)=0 and length(last(/Redmine/redmine.sec.error))>=0'
+      name: 'Redmine security: Check failed'
+      opdata: '{ITEM.LASTVALUE2}'
+      priority: WARNING
+      description: 'The redmine_security check fails, the item Check error tells why. The security patterns are not watched until it works again.'
+      manual_close: 'YES'
+      tags:
+        - tag: scope
+          value: security
+    - uuid: 3bc29d1b733b43f99a54452d2765a31c
+      expression: 'last(/Redmine/redmine.sec.member.short_lived)>={$REDMINE.SEC.MEMBER.MIN} and length(last(/Redmine/redmine.sec.member.principal))>=0'
+      name: 'Redmine security: Memberships added and removed again with an API key'
+      event_name: 'Redmine security: {ITEM.LASTVALUE1} memberships of {ITEM.LASTVALUE2} added and removed again with an API key'
+      opdata: 'User: {ITEM.LASTVALUE2}'
+      priority: HIGH
+      description: 'Memberships of one user were added with an API key (REST API or MCP) and removed again shortly after. An attacker uses this to read projects with a stolen API key and to hide the access. Check the reporting log of the user and the API key used.'
+      manual_close: 'NO'
+      tags:
+        - tag: scope
+          value: security
+    - uuid: 32f8508e873549faa12b6938ab963750
+      expression: 'last(/Redmine/redmine.sec.apikey.failures)>{$REDMINE.SEC.APIKEY.FAIL.MAX} and last(/Redmine/redmine.sec.apikey.ips)>{$REDMINE.SEC.APIKEY.IPS.MAX}'
+      name: 'Redmine security: Many failed API key sign ins from many addresses'
+      event_name: 'Redmine security: {ITEM.LASTVALUE1} failed API key sign ins from {ITEM.LASTVALUE2} addresses'
+      opdata: 'Failures: {ITEM.LASTVALUE1}, addresses: {ITEM.LASTVALUE2}'
+      priority: HIGH
+      description: 'Someone tries API keys from many addresses, e.g. old keys after they were revoked. A broken integration fails from one or two addresses only and stays below {$REDMINE.SEC.APIKEY.IPS.MAX} addresses. Check the reporting log (login failures with api_key).'
+      manual_close: 'NO'
+      tags:
+        - tag: scope
+          value: security
+    - uuid: 9305dce2020048cc92361ecf695dbd78
+      expression: 'last(/Redmine/redmine.sec.account_login.count)>0 and length(last(/Redmine/redmine.sec.account_login.last))>=0'
+      name: 'Redmine security: Sign in to an account otherwise only using its API key'
+      event_name: 'Redmine security: Sign in to API account {ITEM.LASTVALUE2}'
+      opdata: '{ITEM.LASTVALUE2}'
+      priority: HIGH
+      description: 'An account whose API key is in use and that did not sign in for a long time signed in, e.g. in the browser. Expected once when a service account is set up, otherwise someone may use stolen credentials. Check with the owner of the account.'
+      manual_close: 'NO'
+      tags:
+        - tag: scope
+          value: security

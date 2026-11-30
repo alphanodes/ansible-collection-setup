@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+{{ managed_by_ansible | comment }}
+"""Security counters from the reporting log entries of a Redmine instance.
+
+redmine_reporting writes its entries to the journal of the Puma unit with
+fields (REPORTING_TYPE, REPORTING_CHANNEL, ...), so this script filters by
+field instead of parsing log lines. It prints raw counts as JSON, the
+thresholds are trigger macros of the Redmine template:
+
+- member.short_lived: memberships of one user, added and removed with an
+  API key (REST API or MCP), each removed within the member window. The
+  highest count of a user over the lookback, member.principal is that user.
+- apikey.failures, apikey.ips: failed sign ins with an API key and their
+  distinct addresses
+- account_login.count, account_login.last: sign ins to an account that
+  otherwise only uses its API key, with the value of the last one
+
+Counted are events of the lookback period (the removal for memberships).
+
+Usage: redmine_security.py <unit> <member window> <lookback>
+Times in Zabbix units, e.g. 30m, 1h, 90 (seconds).
+"""
+
+import json
+import re
+import subprocess
+import sys
+import time
+
+# Channels of requests signed in with an API key
+API_CHANNELS = ('api', 'mcp')
+FIELDS = ('REPORTING_TYPE', 'REPORTING_CHANNEL', 'REPORTING_LOGGED_ID', 'REPORTING_VALUE', 'REPORTING_IP')
+# Password failures in the browser are left out already by journalctl, a
+# brute force there would only make the output large
+MATCHES = ('REPORTING_TYPE=member_create', 'REPORTING_TYPE=member_destroy', 'REPORTING_TYPE=api_account_login',
+           '+', 'REPORTING_TYPE=login_failure', 'REPORTING_VALUE=api_key')
+UNITS = {'s': 1, 'm': 60, 'h': 3600, 'd': 86400, 'w': 604800}
+# The value of a membership entry: "Name (ID): roles"
+PRINCIPAL = re.compile(r'^(.*?\(\d+\)):')
+TIMEOUT = 8
+
+
+def seconds(value):
+    match = re.fullmatch(r'(\d+)([smhdw]?)', value)
+    if not match:
+        raise ValueError(f'invalid time: {value}')
+    return int(match.group(1)) * UNITS.get(match.group(2) or 's')
+
+
+def text(value):
+    # journalctl -o json shows values that are no valid UTF-8 as byte
+    # arrays and a field set more than once as a list of values
+    if isinstance(value, list):
+        if value and all(isinstance(item, int) for item in value):
+            return bytes(value).decode('utf-8', 'replace')
+        return text(value[-1]) if value else ''
+    return value or ''
+
+
+def entries(unit, since):
+    command = ['journalctl', '--no-pager', '-u', unit, '--since', f'-{since}s',
+               '-o', 'json', '--output-fields=' + ','.join(FIELDS), *MATCHES]
+    result = subprocess.run(command, capture_output=True, encoding='utf-8', errors='replace',
+                            check=False, timeout=TIMEOUT)
+    # Without the right to read the journal journalctl shows nothing and
+    # only a hint, which must not read as "no events"
+    if result.returncode != 0 or 'not seeing messages' in result.stderr:
+        raise RuntimeError(f'journalctl failed: {result.stderr.strip()}')
+    for line in result.stdout.splitlines():
+        # Older journalctl versions tell so without --quiet, which hides the hint above
+        if line == '-- No entries --':
+            continue
+        entry = json.loads(line)
+        entry['time'] = int(entry['__REALTIME_TIMESTAMP']) / 1_000_000
+        yield entry
+
+
+def counts(unit, member_window, lookback):
+    start = time.time() - lookback
+    created = {}
+    short_lived = {}
+    failures = 0
+    ips = set()
+    logins = []
+
+    # Reads back further by the member window, for memberships added before
+    # the lookback period and removed within it
+    for entry in entries(unit, lookback + member_window):
+        message_type = text(entry.get('REPORTING_TYPE'))
+        api = text(entry.get('REPORTING_CHANNEL')) in API_CHANNELS
+        member_id = text(entry.get('REPORTING_LOGGED_ID'))
+        value = text(entry.get('REPORTING_VALUE'))
+
+        if message_type == 'member_create' and api and member_id:
+            created[member_id] = (entry['time'], value)
+        elif message_type == 'member_destroy' and api and member_id in created and entry['time'] >= start:
+            created_at, created_value = created.pop(member_id)
+            principal = PRINCIPAL.match(created_value)
+            if principal and entry['time'] - created_at <= member_window:
+                short_lived.setdefault(principal.group(1), set()).add(member_id)
+        elif entry['time'] < start:
+            continue
+        elif message_type == 'login_failure' and value == 'api_key':
+            failures += 1
+            ips.add(text(entry.get('REPORTING_IP')))
+        elif message_type == 'api_account_login':
+            logins.append(value)
+
+    principal = max(short_lived, key=lambda name: len(short_lived[name]), default='')
+    return {'ok': 1,
+            'member': {'short_lived': len(short_lived.get(principal, ())), 'principal': principal},
+            'apikey': {'failures': failures, 'ips': len(ips - {''})},
+            'account_login': {'count': len(logins), 'last': logins[-1] if logins else ''}}
+
+
+def main():
+    # Always JSON: on an error the item ok of the template turns 0
+    try:
+        if len(sys.argv) != 4 or not re.fullmatch(r'[A-Za-z0-9@._-]+', sys.argv[1]):
+            raise ValueError('usage: redmine_security.py <unit> <member window> <lookback>')
+        result = counts(sys.argv[1], seconds(sys.argv[2]), seconds(sys.argv[3]))
+    except Exception as error:  # pylint: disable=broad-except
+        result = {'ok': 0, 'error': f'{type(error).__name__}: {error}'}
+    print(json.dumps(result))
+
+
+if __name__ == '__main__':
+    main()

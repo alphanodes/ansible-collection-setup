@@ -220,6 +220,21 @@
     path: '{{ zabbix_addons_dir }}/scripts/diskstats_lld.py'
     state: absent
 
+- name: Install zabbix Redmine security script
+  ansible.builtin.template:
+    src: zabbix-addons/scripts/redmine_security.py.j2
+    dest: '{{ zabbix_addons_dir }}/scripts/redmine_security.py'
+    mode: '0755'
+    owner: root
+    group: zabbix
+  when: redmine_installed
+
+- name: Remove zabbix Redmine security script
+  ansible.builtin.file:
+    path: '{{ zabbix_addons_dir }}/scripts/redmine_security.py'
+    state: absent
+  when: not redmine_installed
+
 - name: Install zabbix drush script
   ansible.builtin.template:
     src: zabbix-addons/scripts/drush_check.sh.j2

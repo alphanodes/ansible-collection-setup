@@ -4,4 +4,7 @@
 
 UserParameter=redmine_log[*], bash {{ zabbix_addons_dir }}/scripts/journal_check.sh redmine "$1"
 UserParameter=redmine_journal[*], bash {{ zabbix_addons_dir }}/scripts/journal_check.sh redmine_json "$1"
+# Security counters from the reporting log entries in the journal: unit,
+# member window, lookback (see the script)
+UserParameter=redmine_security[*], python3 {{ zabbix_addons_dir }}/scripts/redmine_security.py "$1" "$2" "$3"
 UserParameter=puma_stats[*], curl -s --max-time 3 --unix-socket /run/$1/redmine-pumactl.sock http://localhost/stats

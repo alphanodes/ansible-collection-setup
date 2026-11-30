@@ -329,6 +329,99 @@
         fail_msg: "multiline journal check result is wrong: {{ journal_item.stdout }} / {{ journal_redmine_multiline.stdout }}"
         success_msg: "puma continuation lines stay out of journalctl[], other units and redmine_log keep them"
 
+    # redmine_reporting writes its entries with fields to the journal of the
+    # puma unit. A unit of its own per run, so a second verify counts anew.
+    - name: Write reporting log entries to the journal
+      ansible.builtin.shell: |
+        set -o pipefail
+        cat > /tmp/journal_reporting.py <<'EOF'
+        import socket, time
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        def send(**fields):
+            fields['MESSAGE'] = 'molecule reporting entry'
+            sock.sendto(''.join(f'{name}={value}\n' for name, value in fields.items()).encode(),
+                        '/run/systemd/journal/socket')
+        def member(action, member_id, channel, principal):
+            send(REPORTING_TYPE=f'member_{action}', REPORTING_CHANNEL=channel,
+                 REPORTING_LOGGED_ID=member_id, REPORTING_VALUE=f'{principal}: Manager, Developer')
+        # Added and removed with an API key, through the REST API or MCP
+        for member_id, channel in (('101', 'api'), ('102', 'mcp'), ('103', 'api')):
+            member('create', member_id, channel, 'Dave Lopper (3)')
+            member('destroy', member_id, channel, 'Dave Lopper (3)')
+        # Added or removed in the browser or by the assistant: never counted,
+        # with a broken channel check Eve would have the most
+        for number in range(4):
+            for create, destroy in (('api', 'web'), ('web', 'api'), ('ai', 'ai')):
+                member_id = f'2{create}{destroy}{number}'
+                member('create', member_id, create, 'Eve Example (4)')
+                member('destroy', member_id, destroy, 'Eve Example (4)')
+        # Removed after two seconds: counted with a window of 30m, not of 1s
+        for member_id in ('301', '302', '303', '304'):
+            member('create', member_id, 'api', 'Frank Example (5)')
+        time.sleep(2)
+        for member_id in ('301', '302', '303', '304'):
+            member('destroy', member_id, 'api', 'Frank Example (5)')
+        # Failures with API keys from three addresses, a password failure is not counted
+        for ip in ('192.0.2.1', '192.0.2.2', '192.0.2.3', '192.0.2.3'):
+            send(REPORTING_TYPE='login_failure', REPORTING_CHANNEL='api', REPORTING_VALUE='api_key', REPORTING_IP=ip)
+        send(REPORTING_TYPE='login_failure', REPORTING_CHANNEL='web', REPORTING_VALUE='jsmith', REPORTING_IP='192.0.2.9')
+        for account in ('Old Bot (8)', 'Service Bot (7)'):
+            send(REPORTING_TYPE='api_account_login', REPORTING_CHANNEL='web',
+                 REPORTING_VALUE=f'{account}: api=2026-11-29, login=never')
+        # journald resolves the unit of a datagram via /proc/<pid>/cgroup
+        time.sleep(1)
+        EOF
+        systemd-run --unit="$UNIT" --wait --quiet /usr/bin/python3 /tmp/journal_reporting.py
+        systemctl reset-failed "$UNIT.service" 2>/dev/null || true
+        rm -f /tmp/journal_reporting.py
+        journalctl --flush
+      args:
+        executable: /bin/bash
+      environment:
+        UNIT: "puma-sec-{{ journal_marker.stdout[:8] }}"
+      changed_when: false
+
+    # Arguments: unit, member window, lookback
+    - name: Run redmine_security items through the agent
+      ansible.builtin.command: >-
+        zabbix_agent2 -c /etc/zabbix/zabbix_agent2.conf -t 'redmine_security[{{ item }}]'
+      loop:
+        - "puma-sec-{{ journal_marker.stdout[:8] }},30m,1h"
+        - "puma-sec-{{ journal_marker.stdout[:8] }},1,1h"
+        - "puma-sec-{{ journal_marker.stdout[:8] }},30m,1"
+        # A puma unit without reporting log entries
+        - "puma-molecule,30m,1h"
+        # The agent refuses @ itself, / reaches the check of the script
+        - "puma-sec/x,30m,1h"
+      register: redmine_security_items
+      changed_when: false
+
+    - name: Verify the security counters of the reporting log entries
+      ansible.builtin.assert:
+        that:
+          - counters[0] == expected
+          - counters[1].member == dave
+          - counters[2] == empty
+          - counters[3] == empty
+          - counters[4].ok == 0
+        fail_msg: "redmine_security result is wrong: {{ redmine_security_items.results | map(attribute='stdout') | list }}"
+        success_msg: "redmine_security counts short lived memberships with API keys, API key failures and API account logins"
+      vars:
+        counters: >-
+          {{ redmine_security_items.results | map(attribute='stdout')
+             | map('regex_search', '[{].*[}]') | map('default', '{}', true) | map('from_json') | list }}
+        expected:
+          ok: 1
+          member: {short_lived: 4, principal: 'Frank Example (5)'}
+          apikey: {failures: 4, ips: 3}
+          account_login: {count: 2, last: 'Service Bot (7): api=2026-11-29, login=never'}
+        dave: {short_lived: 3, principal: 'Dave Lopper (3)'}
+        empty:
+          ok: 1
+          member: {short_lived: 0, principal: ''}
+          apikey: {failures: 0, ips: 0}
+          account_login: {count: 0, last: ''}
+
     - name: Read systemd global status before the test
       ansible.builtin.command: zabbix_agent2 -c /etc/zabbix/zabbix_agent2.conf -t systemctl.global_status
       register: systemd_status_before
