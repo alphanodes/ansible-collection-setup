@@ -10,6 +10,9 @@ postgresql_client_packages:
 
 postgresql_apt_url_protocol: https
 postgresql_apt_url: '{{ postgresql_apt_url_protocol }}://apt.postgresql.org/pub/repos/apt/'
-postgresql_apt_signed_by: https://www.postgresql.org/media/keys/ACCC4CF8.asc
+# The repository key (fingerprint B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8, no
+# expiry) comes with the role, fetching it on every run failed when
+# www.postgresql.org was slow. Set a URL or a path to use another key.
+# postgresql_apt_signed_by: https://www.postgresql.org/media/keys/ACCC4CF8.asc
 postgresql_apt_suites: '{{ ansible_facts.distribution_release }}-pgdg'
 postgresql_apt_components: main

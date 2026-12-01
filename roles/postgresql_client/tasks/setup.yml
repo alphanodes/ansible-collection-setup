@@ -12,6 +12,21 @@
     - /etc/apt/sources.list.d/apt_postgresql_org_pub_repos_apt.list
     - /etc/apt/trusted.gpg.d/postgresql.asc
 
+- name: Install postgresql apt repository key
+  when: postgresql_apt_signed_by is undefined
+  block:
+    - name: Ensure directory for apt keyrings exists
+      ansible.builtin.file:
+        path: '{{ postgresql_apt_key_file | dirname }}'
+        state: directory
+        mode: '0755'
+
+    - name: Install postgresql apt repository key
+      ansible.builtin.copy:
+        src: postgresql.asc
+        dest: '{{ postgresql_apt_key_file }}'
+        mode: '0644'
+
 # see https://docs.ansible.com/ansible/latest/collections/ansible/builtin/deb822_repository_module.html
 - name: Add postgresql apt repository
   ansible.builtin.deb822_repository:
@@ -20,7 +35,7 @@
     types: deb
     suites: '{{ postgresql_apt_suites }}'
     components: '{{ postgresql_apt_components }}'
-    signed_by: '{{ postgresql_apt_signed_by }}'
+    signed_by: '{{ postgresql_apt_signed_by | default(postgresql_apt_key_file) }}'
     state: present
   register: postgres_repo
 

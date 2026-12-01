@@ -1,0 +1,2 @@
+---
+postgresql_apt_key_file: /etc/apt/keyrings/postgresql.asc
