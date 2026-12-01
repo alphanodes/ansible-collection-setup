@@ -355,6 +355,19 @@
                 member_id = f'2{create}{destroy}{number}'
                 member('create', member_id, create, 'Eve Example (4)')
                 member('destroy', member_id, destroy, 'Eve Example (4)')
+        # Distinct password entries per user: user 11 reads six, one of them
+        # twice; user 12 reads one entry twelve times, which is no attack
+        def retrieve(user_id, password_id, channel):
+            send(REPORTING_TYPE=f'password_{channel}_retrieved', REPORTING_CHANNEL=channel,
+                 REPORTING_USER_ID=user_id, REPORTING_LOGGED_ID=password_id, REPORTING_VALUE=f'#{password_id}')
+        for password_id, channel in (('501', 'api'), ('502', 'api'), ('503', 'api'), ('504', 'api'),
+                                     ('505', 'mcp'), ('506', 'mcp'), ('501', 'mcp')):
+            retrieve('11', password_id, channel)
+        for _ in range(12):
+            retrieve('12', '601', 'api')
+        # Without a user id never counted, it would have the most
+        for password_id in ('701', '702', '703', '704', '705', '706', '707'):
+            retrieve('', password_id, 'api')
         # Removed after two seconds: counted with a window of 30m, not of 1s
         for member_id in ('301', '302', '303', '304'):
             member('create', member_id, 'api', 'Frank Example (5)')
@@ -405,7 +418,7 @@
           - counters[3] == empty
           - counters[4].ok == 0
         fail_msg: "redmine_security result is wrong: {{ redmine_security_items.results | map(attribute='stdout') | list }}"
-        success_msg: "redmine_security counts short lived memberships with API keys, API key failures and API account logins"
+        success_msg: "redmine_security counts short lived memberships with API keys, API key failures, API account logins and retrieved passwords"
       vars:
         counters: >-
           {{ redmine_security_items.results | map(attribute='stdout')
@@ -415,12 +428,14 @@
           member: {short_lived: 4, principal: 'Frank Example (5)'}
           apikey: {failures: 4, ips: 3}
           account_login: {count: 2, last: 'Service Bot (7): api=2026-11-29, login=never'}
+          password: {retrieved: 6, user: '11'}
         dave: {short_lived: 3, principal: 'Dave Lopper (3)'}
         empty:
           ok: 1
           member: {short_lived: 0, principal: ''}
           apikey: {failures: 0, ips: 0}
           account_login: {count: 0, last: ''}
+          password: {retrieved: 0, user: ''}
 
     - name: Read systemd global status before the test
       ansible.builtin.command: zabbix_agent2 -c /etc/zabbix/zabbix_agent2.conf -t systemctl.global_status

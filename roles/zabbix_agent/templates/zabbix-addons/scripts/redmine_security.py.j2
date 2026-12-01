@@ -14,6 +14,9 @@ thresholds are trigger macros of the Redmine template:
   distinct addresses
 - account_login.count, account_login.last: sign ins to an account that
   otherwise only uses its API key, with the value of the last one
+- password.retrieved, password.user: distinct password entries one user
+  retrieved with the REST API or MCP (the web interface is not logged), the
+  highest count of a user and the ID of that user
 
 Counted are events of the lookback period (the removal for memberships).
 
@@ -29,11 +32,15 @@ import time
 
 # Channels of requests signed in with an API key
 API_CHANNELS = ('api', 'mcp')
-FIELDS = ('REPORTING_TYPE', 'REPORTING_CHANNEL', 'REPORTING_LOGGED_ID', 'REPORTING_VALUE', 'REPORTING_IP')
+# Decrypted passwords handed out by redmine_passwords
+PASSWORD_RETRIEVALS = ('password_api_retrieved', 'password_mcp_retrieved')
+FIELDS = ('REPORTING_TYPE', 'REPORTING_CHANNEL', 'REPORTING_LOGGED_ID', 'REPORTING_VALUE', 'REPORTING_IP',
+          'REPORTING_USER_ID')
 # Password failures in the browser are left out already by journalctl, a
 # brute force there would only make the output large
 MATCHES = ('REPORTING_TYPE=member_create', 'REPORTING_TYPE=member_destroy', 'REPORTING_TYPE=api_account_login',
-           '+', 'REPORTING_TYPE=login_failure', 'REPORTING_VALUE=api_key')
+           '+', 'REPORTING_TYPE=login_failure', 'REPORTING_VALUE=api_key',
+           '+', *(f'REPORTING_TYPE={name}' for name in PASSWORD_RETRIEVALS))
 UNITS = {'s': 1, 'm': 60, 'h': 3600, 'd': 86400, 'w': 604800}
 # The value of a membership entry: "Name (ID): roles"
 PRINCIPAL = re.compile(r'^(.*?\(\d+\)):')
@@ -82,22 +89,24 @@ def counts(unit, member_window, lookback):
     failures = 0
     ips = set()
     logins = []
+    retrieved = {}
 
     # Reads back further by the member window, for memberships added before
     # the lookback period and removed within it
     for entry in entries(unit, lookback + member_window):
         message_type = text(entry.get('REPORTING_TYPE'))
         api = text(entry.get('REPORTING_CHANNEL')) in API_CHANNELS
-        member_id = text(entry.get('REPORTING_LOGGED_ID'))
+        logged_id = text(entry.get('REPORTING_LOGGED_ID'))
         value = text(entry.get('REPORTING_VALUE'))
+        user_id = text(entry.get('REPORTING_USER_ID'))
 
-        if message_type == 'member_create' and api and member_id:
-            created[member_id] = (entry['time'], value)
-        elif message_type == 'member_destroy' and api and member_id in created and entry['time'] >= start:
-            created_at, created_value = created.pop(member_id)
+        if message_type == 'member_create' and api and logged_id:
+            created[logged_id] = (entry['time'], value)
+        elif message_type == 'member_destroy' and api and logged_id in created and entry['time'] >= start:
+            created_at, created_value = created.pop(logged_id)
             principal = PRINCIPAL.match(created_value)
             if principal and entry['time'] - created_at <= member_window:
-                short_lived.setdefault(principal.group(1), set()).add(member_id)
+                short_lived.setdefault(principal.group(1), set()).add(logged_id)
         elif entry['time'] < start:
             continue
         elif message_type == 'login_failure' and value == 'api_key':
@@ -105,12 +114,18 @@ def counts(unit, member_window, lookback):
             ips.add(text(entry.get('REPORTING_IP')))
         elif message_type == 'api_account_login':
             logins.append(value)
+        elif message_type in PASSWORD_RETRIEVALS and logged_id and user_id:
+            # Distinct entries: a script reading the same password again and
+            # again is no attack, reading many different ones is
+            retrieved.setdefault(user_id, set()).add(logged_id)
 
     principal = max(short_lived, key=lambda name: len(short_lived[name]), default='')
+    reader = max(retrieved, key=lambda user: len(retrieved[user]), default='')
     return {'ok': 1,
             'member': {'short_lived': len(short_lived.get(principal, ())), 'principal': principal},
             'apikey': {'failures': failures, 'ips': len(ips - {''})},
-            'account_login': {'count': len(logins), 'last': logins[-1] if logins else ''}}
+            'account_login': {'count': len(logins), 'last': logins[-1] if logins else ''},
+            'password': {'retrieved': len(retrieved.get(reader, ())), 'user': reader}}
 
 
 def main():

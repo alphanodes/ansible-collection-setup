@@ -20,6 +20,7 @@ zabbix_export:
           or MCP), each removed within {$REDMINE.SEC.MEMBER.WINDOW}
         - failed sign ins with API keys from many addresses
         - a sign in to an account that otherwise only uses its API key
+        - many password entries retrieved by one user with the REST API or MCP
         The script reports raw counts, the thresholds are the macros below.
         Override them on a host or disable a single trigger there. A security
         alert resolves by itself once its events are older than the lookback,
@@ -242,6 +243,43 @@ zabbix_export:
               value: Redmine
             - tag: scope
               value: security
+        - uuid: 9c5ffe8387764204946f6eacc43d3b0c
+          name: 'Redmine security: Passwords retrieved by one user'
+          type: DEPENDENT
+          key: redmine.sec.password.retrieved
+          master_item:
+            key: 'redmine_security[puma-{$REDMINE_USER},{$REDMINE.SEC.MEMBER.WINDOW},{$REDMINE.SEC.LOOKBACK}]'
+          history: 7d
+          value_type: UNSIGNED
+          description: 'Highest number of distinct password entries one user retrieved with the REST API or MCP (redmine_passwords, reporting log types password_api_retrieved and password_mcp_retrieved) over {$REDMINE.SEC.LOOKBACK}. Reading in the web interface is not logged.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$.password.retrieved'
+          tags:
+            - tag: Application
+              value: Redmine
+            - tag: scope
+              value: security
+        - uuid: 8523572643df435fa5aae3a6c1dddf1f
+          name: 'Redmine security: User retrieving passwords'
+          type: DEPENDENT
+          key: redmine.sec.password.user
+          master_item:
+            key: 'redmine_security[puma-{$REDMINE_USER},{$REDMINE.SEC.MEMBER.WINDOW},{$REDMINE.SEC.LOOKBACK}]'
+          history: 7d
+          trends: '0'
+          value_type: CHAR
+          description: 'ID of the user with the most retrieved password entries.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$.password.user'
+          tags:
+            - tag: Application
+              value: Redmine
+            - tag: scope
+              value: security
       macros:
         - macro: '{$REDMINE.SEC.LOOKBACK}'
           value: 1h
@@ -258,6 +296,9 @@ zabbix_export:
         - macro: '{$REDMINE.SEC.APIKEY.IPS.MAX}'
           value: '10'
           description: 'Distinct addresses of failed API key sign ins over the lookback above which the alert is raised. A broken integration fails from one or two addresses, scanners on a public instance stay below ten.'
+        - macro: '{$REDMINE.SEC.PASSWORD.MAX}'
+          value: '10'
+          description: 'Distinct password entries one user may retrieve with the REST API or MCP over the lookback, more raise the alert. An integration reading many passwords through the API needs a higher value on its host.'
         - macro: '{$REDMINE.SEC.NODATA}'
           value: 30m
           description: 'Time without security counters after which an alert is raised.'
@@ -306,6 +347,17 @@ zabbix_export:
       opdata: '{ITEM.LASTVALUE2}'
       priority: HIGH
       description: 'An account whose API key is in use and that did not sign in for a long time signed in, e.g. in the browser. Expected once when a service account is set up, otherwise someone may use stolen credentials. Check with the owner of the account.'
+      manual_close: 'NO'
+      tags:
+        - tag: scope
+          value: security
+    - uuid: bc212326b58144368a69448cf3e5e054
+      expression: 'last(/Redmine/redmine.sec.password.retrieved)>{$REDMINE.SEC.PASSWORD.MAX} and length(last(/Redmine/redmine.sec.password.user))>=0'
+      name: 'Redmine security: Many passwords retrieved by one user with an API key'
+      event_name: 'Redmine security: User ID {ITEM.LASTVALUE2} retrieved {ITEM.LASTVALUE1} passwords with an API key'
+      opdata: 'User ID: {ITEM.LASTVALUE2}'
+      priority: HIGH
+      description: 'One user retrieved more than {$REDMINE.SEC.PASSWORD.MAX} different password entries with the REST API or MCP, e.g. with a stolen API key. Check the reporting log of the user (Password retrieved via API or MCP, the user is /users/<ID> in Redmine) and the API key used.'
       manual_close: 'NO'
       tags:
         - tag: scope
