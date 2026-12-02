@@ -26,9 +26,10 @@ zabbix_export:
         alert resolves by itself once its events are older than the lookback,
         it cannot be closed before. While it is open, a further event of its
         pattern raises no new one: the reporting log of Redmine lists them all.
-        A trigger that names a user or account waits for that name: the counter
-        and the name are separate items and may arrive in either order, a
-        counter first would put the previous, empty name into the event.
+        Counter and name are separate items and arrive in any order. A trigger
+        that names a user therefore reads one item that fills threshold and
+        name from the same check result (memberships, passwords), or waits for
+        a name that is empty below its threshold (sign ins to API accounts).
 
         This template requires:
         - Zabbix agent with UserParameters redmine_log[*] and
@@ -173,6 +174,25 @@ zabbix_export:
               value: Redmine
             - tag: scope
               value: security
+        - uuid: 4f2effe4e11246beb19884b102a1cafa
+          name: 'Redmine security: Alert of short lived API memberships'
+          type: DEPENDENT
+          key: redmine.sec.member.alert
+          master_item:
+            key: 'redmine_security[puma-{$REDMINE_USER},{$REDMINE.SEC.MEMBER.WINDOW},{$REDMINE.SEC.LOOKBACK}]'
+          history: 7d
+          trends: '0'
+          value_type: CHAR
+          description: 'Count and user of short lived API memberships once they reach {$REDMINE.SEC.MEMBER.MIN}, else empty. Threshold and name come from the same check result, the trigger needs no second item.'
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - 'var m = JSON.parse(value).member; if (!m || m.short_lived < {$REDMINE.SEC.MEMBER.MIN}) { return ""; } return m.short_lived + " memberships of " + m.principal;'
+          tags:
+            - tag: Application
+              value: Redmine
+            - tag: scope
+              value: security
         - uuid: 367229de72364ccdaa547d6b747d6352
           name: 'Redmine security: Failed API key sign ins'
           type: DEPENDENT
@@ -283,6 +303,25 @@ zabbix_export:
               value: Redmine
             - tag: scope
               value: security
+        - uuid: e2ff5a53356a45aca72de8accbbc413d
+          name: 'Redmine security: Alert of passwords retrieved by one user'
+          type: DEPENDENT
+          key: redmine.sec.password.alert
+          master_item:
+            key: 'redmine_security[puma-{$REDMINE_USER},{$REDMINE.SEC.MEMBER.WINDOW},{$REDMINE.SEC.LOOKBACK}]'
+          history: 7d
+          trends: '0'
+          value_type: CHAR
+          description: 'User and count of retrieved password entries once they exceed {$REDMINE.SEC.PASSWORD.MAX}, else empty. Threshold and user come from the same check result, the trigger needs no second item.'
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - 'var p = JSON.parse(value).password; if (!p || p.retrieved <= {$REDMINE.SEC.PASSWORD.MAX}) { return ""; } return "User ID " + p.user + " retrieved " + p.retrieved + " passwords";'
+          tags:
+            - tag: Application
+              value: Redmine
+            - tag: scope
+              value: security
       macros:
         - macro: '{$REDMINE.SEC.LOOKBACK}'
           value: 1h
@@ -322,10 +361,10 @@ zabbix_export:
         - tag: scope
           value: security
     - uuid: 3bc29d1b733b43f99a54452d2765a31c
-      expression: 'last(/Redmine/redmine.sec.member.short_lived)>={$REDMINE.SEC.MEMBER.MIN} and length(last(/Redmine/redmine.sec.member.principal))>0'
+      expression: 'length(last(/Redmine/redmine.sec.member.alert))>0'
       name: 'Redmine security: Memberships added and removed again with an API key'
-      event_name: 'Redmine security: {ITEM.LASTVALUE1} memberships of {ITEM.LASTVALUE2} added and removed again with an API key'
-      opdata: 'User: {ITEM.LASTVALUE2}'
+      event_name: 'Redmine security: {ITEM.LASTVALUE1} added and removed again with an API key'
+      opdata: '{ITEM.LASTVALUE1}'
       priority: HIGH
       description: 'Memberships of one user were added with an API key (REST API or MCP) and removed again shortly after. An attacker uses this to read projects with a stolen API key and to hide the access. Check the reporting log of the user and the API key used.'
       manual_close: 'NO'
@@ -355,10 +394,10 @@ zabbix_export:
         - tag: scope
           value: security
     - uuid: bc212326b58144368a69448cf3e5e054
-      expression: 'last(/Redmine/redmine.sec.password.retrieved)>{$REDMINE.SEC.PASSWORD.MAX} and length(last(/Redmine/redmine.sec.password.user))>0'
+      expression: 'length(last(/Redmine/redmine.sec.password.alert))>0'
       name: 'Redmine security: Many passwords retrieved by one user with an API key'
-      event_name: 'Redmine security: User ID {ITEM.LASTVALUE2} retrieved {ITEM.LASTVALUE1} passwords with an API key'
-      opdata: 'User ID: {ITEM.LASTVALUE2}'
+      event_name: 'Redmine security: {ITEM.LASTVALUE1} with an API key'
+      opdata: '{ITEM.LASTVALUE1}'
       priority: HIGH
       description: 'One user retrieved more than {$REDMINE.SEC.PASSWORD.MAX} different password entries with the REST API or MCP, e.g. with a stolen API key. Check the reporting log of the user (Password retrieved via API or MCP, the user is /users/<ID> in Redmine) and the API key used.'
       manual_close: 'NO'
