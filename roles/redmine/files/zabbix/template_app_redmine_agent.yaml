@@ -26,6 +26,9 @@ zabbix_export:
         alert resolves by itself once its events are older than the lookback,
         it cannot be closed before. While it is open, a further event of its
         pattern raises no new one: the reporting log of Redmine lists them all.
+        A trigger that names a user or account waits for that name: the counter
+        and the name are separate items and may arrive in either order, a
+        counter first would put the previous, empty name into the event.
 
         This template requires:
         - Zabbix agent with UserParameters redmine_log[*] and
@@ -319,7 +322,7 @@ zabbix_export:
         - tag: scope
           value: security
     - uuid: 3bc29d1b733b43f99a54452d2765a31c
-      expression: 'last(/Redmine/redmine.sec.member.short_lived)>={$REDMINE.SEC.MEMBER.MIN} and length(last(/Redmine/redmine.sec.member.principal))>=0'
+      expression: 'last(/Redmine/redmine.sec.member.short_lived)>={$REDMINE.SEC.MEMBER.MIN} and length(last(/Redmine/redmine.sec.member.principal))>0'
       name: 'Redmine security: Memberships added and removed again with an API key'
       event_name: 'Redmine security: {ITEM.LASTVALUE1} memberships of {ITEM.LASTVALUE2} added and removed again with an API key'
       opdata: 'User: {ITEM.LASTVALUE2}'
@@ -341,7 +344,7 @@ zabbix_export:
         - tag: scope
           value: security
     - uuid: 9305dce2020048cc92361ecf695dbd78
-      expression: 'last(/Redmine/redmine.sec.account_login.count)>0 and length(last(/Redmine/redmine.sec.account_login.last))>=0'
+      expression: 'last(/Redmine/redmine.sec.account_login.count)>0 and length(last(/Redmine/redmine.sec.account_login.last))>0'
       name: 'Redmine security: Sign in to an account otherwise only using its API key'
       event_name: 'Redmine security: Sign in to API account {ITEM.LASTVALUE2}'
       opdata: '{ITEM.LASTVALUE2}'
@@ -352,7 +355,7 @@ zabbix_export:
         - tag: scope
           value: security
     - uuid: bc212326b58144368a69448cf3e5e054
-      expression: 'last(/Redmine/redmine.sec.password.retrieved)>{$REDMINE.SEC.PASSWORD.MAX} and length(last(/Redmine/redmine.sec.password.user))>=0'
+      expression: 'last(/Redmine/redmine.sec.password.retrieved)>{$REDMINE.SEC.PASSWORD.MAX} and length(last(/Redmine/redmine.sec.password.user))>0'
       name: 'Redmine security: Many passwords retrieved by one user with an API key'
       event_name: 'Redmine security: User ID {ITEM.LASTVALUE2} retrieved {ITEM.LASTVALUE1} passwords with an API key'
       opdata: 'User ID: {ITEM.LASTVALUE2}'
