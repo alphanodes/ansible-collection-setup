@@ -1,0 +1,3 @@
+{{ managed_by_ansible | comment('c') }}
+
+DPkg::Post-Invoke { "if [ -x /usr/local/sbin/zammad-restore-permissions ]; then /usr/local/sbin/zammad-restore-permissions; fi"; };

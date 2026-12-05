@@ -1,5 +1,6 @@
 ---
-# Official DEB packages. Empty version installs once; upgrades require an exact package version.
+# Official DEB packages. Empty version follows apt upgrade like any other package.
+# An exact package version pins and holds Zammad at that version.
 zammad_version: ''
 zammad_apt_url: https://go.packager.io/srv/deb/zammad/zammad/stable/{{ ansible_facts.distribution | lower }}/
 zammad_apt_suites: "{{ ansible_facts.distribution_major_version if ansible_facts.distribution == 'Debian' else ansible_facts.distribution_version }}"

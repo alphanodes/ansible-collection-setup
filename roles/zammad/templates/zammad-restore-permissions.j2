@@ -1,0 +1,26 @@
+#!/bin/sh
+{{ managed_by_ansible | comment }}
+#
+# Zammad package scripts run chown -R zammad:zammad /etc/zammad on every
+# install and upgrade. Restore the managed ownership, so the application
+# user cannot change files that root reads or runs.
+# APT calls this after each dpkg run, so it must never fail.
+
+[ -d /etc/zammad ] || exit 0
+
+chown root:zammad /etc/zammad /etc/zammad/conf.d
+chmod 0750 /etc/zammad /etc/zammad/conf.d
+
+for file in /etc/zammad/conf.d/zz-ansible /etc/zammad/configure.rb; do
+  if [ -f "$file" ]; then
+    chown root:zammad "$file"
+    chmod 0640 "$file"
+  fi
+done
+
+if [ -f /etc/zammad/database.yml ]; then
+  chown zammad:zammad /etc/zammad/database.yml
+  chmod 0600 /etc/zammad/database.yml
+fi
+
+exit 0

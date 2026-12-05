@@ -95,7 +95,13 @@
         - /etc/zammad/conf.d/zz-ansible
         - /etc/zammad
         - /etc/zammad/conf.d
+        - /etc/zammad/configure.rb
       register: secrets
+
+    - name: Read dpkg permission hook
+      ansible.builtin.slurp:
+        src: /etc/apt/apt.conf.d/99zammad-permissions
+      register: apt_hook
 
     - name: Inspect database configuration link
       ansible.builtin.stat:
@@ -115,14 +121,18 @@
           - not database.query_result[0].rolsuper
           - not database.query_result[0].rolcreatedb
           - clusters.stdout_lines | length == 1
-          - "'zammad' in holds.stdout_lines"
+          - "'zammad' not in holds.stdout_lines"
+          - "'/usr/local/sbin/zammad-restore-permissions' in (apt_hook.content | b64decode)"
           - secrets.results[0].stat.mode == '0600'
           - secrets.results[0].stat.pw_name == 'zammad'
           - database_config_link.stat.islnk
           - database_config_link.stat.lnk_source == '/etc/zammad/database.yml'
           - secrets.results[1].stat.mode == '0640'
+          - secrets.results[1].stat.pw_name == 'root'
           - secrets.results[2].stat.pw_name == 'root'
           - secrets.results[3].stat.pw_name == 'root'
+          - secrets.results[4].stat.pw_name == 'root'
+          - secrets.results[4].stat.mode == '0640'
           - "'location /ws' in (vhost.content | b64decode)"
           - "'location /cable' in (vhost.content | b64decode)"
           - "'proxy_pass http://127.0.0.1:6142;' in (vhost.content | b64decode)"

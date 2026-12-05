@@ -133,11 +133,52 @@
   no_log: '{{ hide_sensitive_data }}'
   notify: Restart zammad
 
+# Package scripts hand /etc/zammad to the application user on every install
+# and upgrade, also when APT updates Zammad outside of Ansible. The hook
+# restores the managed ownership after each dpkg run.
+- name: Install Zammad permission restore script
+  ansible.builtin.template:
+    src: zammad-restore-permissions.j2
+    dest: /usr/local/sbin/zammad-restore-permissions
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Run permission restore script after each dpkg run
+  ansible.builtin.template:
+    src: apt-zammad-permissions.j2
+    dest: /etc/apt/apt.conf.d/99zammad-permissions
+    owner: root
+    group: root
+    mode: '0644'
+
+# Without a pinned version, APT upgrades Zammad like any other package. A hold
+# set for an earlier pin (or by earlier role versions) is released here; with
+# an unchanged pin it stays, otherwise every run would report a change.
+- name: Get held packages
+  ansible.builtin.command: apt-mark showhold
+  register: zammad_held_packages
+  changed_when: false
+  check_mode: false
+
+- name: Gather package facts
+  ansible.builtin.package_facts:
+    manager: apt
+
+- name: Release hold on Zammad
+  ansible.builtin.dpkg_selections:
+    name: zammad
+    selection: install
+  when:
+    - "'zammad' in zammad_held_packages.stdout_lines"
+    - zammad_version | length == 0
+      or 'zammad' not in ansible_facts.packages
+      or ansible_facts.packages['zammad'][0].version != zammad_version
+
 - name: Install Zammad package
   ansible.builtin.apt:
     name: "{{ 'zammad=' ~ zammad_version if zammad_version | length > 0 else 'zammad' }}"
     state: present
-    allow_change_held_packages: true
     policy_rc_d: 101
   no_log: '{{ hide_sensitive_data }}'
   notify: Restart zammad
@@ -161,10 +202,12 @@
     - /etc/zammad
     - /etc/zammad/conf.d
 
-- name: Hold Zammad for controlled upgrades through this role
+# Holding a pinned version keeps apt upgrade from moving it.
+- name: Hold Zammad at pinned version
   ansible.builtin.dpkg_selections:
     name: zammad
     selection: hold
+  when: zammad_version | length > 0
 
 - name: Install Zammad settings script
   ansible.builtin.template:

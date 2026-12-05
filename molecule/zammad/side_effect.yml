@@ -45,3 +45,37 @@
     - name: Re-enable application
       ansible.builtin.include_role:
         name: alphanodes.setup.zammad
+
+    - name: Read installed Zammad version
+      ansible.builtin.command: dpkg-query -W -f=${Version} zammad
+      register: installed_zammad
+      changed_when: false
+
+    - name: Pin the installed version
+      ansible.builtin.include_role:
+        name: alphanodes.setup.zammad
+      vars:
+        zammad_version: '{{ installed_zammad.stdout }}'
+
+    - name: Read holds with pinned version
+      ansible.builtin.command: apt-mark showhold
+      register: pinned_holds
+      changed_when: false
+
+    - name: Verify a pinned version is held
+      ansible.builtin.assert:
+        that:
+          - "'zammad' in pinned_holds.stdout_lines"
+
+    # Also covers hosts that still carry the hold of earlier role versions.
+    - name: Drop the pin
+      ansible.builtin.include_role:
+        name: alphanodes.setup.zammad
+
+    - name: Hand configuration to the application user like the package scripts
+      ansible.builtin.command: chown -R zammad:zammad /etc/zammad
+      changed_when: true
+
+    - name: Run the dpkg hook command
+      ansible.builtin.command: /usr/local/sbin/zammad-restore-permissions
+      changed_when: true
