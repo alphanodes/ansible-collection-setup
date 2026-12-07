@@ -26,6 +26,7 @@
       - smtpd_relay_restrictions
       - smtpd_tls_security_level
       - smtpd_tls_auth_only
+      - unknown_address_reject_code
 
   tasks:
     - name: Verify postfix package is installed
@@ -110,6 +111,12 @@
           - permit_mynetworks
           - permit_sasl_authenticated
           - reject_unauth_destination
+
+    - name: Verify mails to missing domains are rejected permanently
+      ansible.builtin.assert:
+        that:
+          - postfix_conf['unknown_address_reject_code'] == '550'
+        fail_msg: "unknown_address_reject_code is '{{ postfix_conf['unknown_address_reject_code'] }}', expected '550'"
 
     - name: Verify mynetworks is limited to the host itself
       ansible.builtin.assert:

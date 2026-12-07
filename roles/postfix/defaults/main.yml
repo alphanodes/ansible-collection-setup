@@ -123,6 +123,12 @@ postfix_smtpd_relay_restrictions:
   - permit_sasl_authenticated
   - reject_unauth_destination
 
+# Reply code of reject_unknown_recipient_domain and reject_unknown_sender_domain
+# for domains that do not exist. Temporary DNS errors are always answered with
+# 450 by postfix, so 550 only bounces mails to domains that are known to be
+# missing. The postfix default 450 keeps them in the client queue for days.
+postfix_unknown_address_reject_code: 550
+
 postfix_custom_options: []
 postfix_aliases: []
 
