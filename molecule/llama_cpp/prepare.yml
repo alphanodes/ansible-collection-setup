@@ -1,0 +1,25 @@
+---
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Create models directory
+      ansible.builtin.file:
+        path: /srv/llama_cpp/models
+        state: directory
+        mode: '0755'
+
+    # A model without url, copied by hand with the mode of the copy
+    - name: Copy a model by hand
+      ansible.builtin.get_url:
+        url: https://huggingface.co/ggml-org-dev/stories260K/resolve/main/stories260K.gguf
+        dest: /srv/llama_cpp/models/stories-manual.gguf
+        checksum: sha256:270cba1bd5109f42d03350f60406024560464db173c0e387d91f0426d3bd256d
+        mode: '0600'
+
+    # No model uses it, the role removes it
+    - name: Create an unused model file
+      ansible.builtin.copy:
+        dest: /srv/llama_cpp/models/unused.gguf
+        content: unused
+        mode: '0644'

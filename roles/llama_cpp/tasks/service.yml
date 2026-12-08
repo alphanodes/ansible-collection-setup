@@ -1,0 +1,94 @@
+---
+
+- name: Install llama.cpp model presets
+  ansible.builtin.template:
+    src: models.ini.j2
+    dest: '{{ llama_cpp_base_dir }}/models.ini'
+    owner: root
+    group: '{{ llama_cpp_group }}'
+    mode: '0640'
+  notify: Restart llama-cpp
+
+- name: Install llama.cpp API keys
+  ansible.builtin.template:
+    src: api-keys.j2
+    dest: '{{ llama_cpp_base_dir }}/api-keys'
+    owner: root
+    group: '{{ llama_cpp_group }}'
+    mode: '0640'
+  no_log: true
+  notify: Restart llama-cpp
+
+- name: Install llama-cpp systemd service
+  ansible.builtin.template:
+    src: llama-cpp.service.j2
+    dest: /etc/systemd/system/llama-cpp.service
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Restart llama-cpp
+
+- name: Ensure llama-cpp service is enabled and started
+  ansible.builtin.systemd_service:
+    name: llama-cpp
+    enabled: true
+    state: started
+    daemon_reload: true
+  register: llama_cpp_service_start
+
+- name: Restart llama-cpp now if required
+  ansible.builtin.meta: flush_handlers
+
+# A restart notified in an earlier run that failed afterwards is lost, the
+# router would keep running the previous release
+- name: Read binary of the running llama.cpp router
+  ansible.builtin.shell: >-
+    set -o pipefail &&
+    readlink -f /proc/$(systemctl show -p MainPID --value llama-cpp)/exe
+  args:
+    executable: /bin/bash
+  register: llama_cpp_running_binary
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+
+- name: Restart llama-cpp running an old release
+  ansible.builtin.systemd_service:
+    name: llama-cpp
+    state: restarted
+  when:
+    - not ansible_check_mode
+    - llama_cpp_running_binary.stdout != llama_cpp_release_dir ~ '/llama-server'
+
+# The router answers before the models are loaded, a missing key gives 401
+- name: Wait for the llama.cpp router
+  ansible.builtin.uri:
+    url: 'http://{{ llama_cpp_listen }}:{{ llama_cpp_port }}/v1/models'
+    status_code: 401
+  register: llama_cpp_ready
+  until: llama_cpp_ready.status == 401
+  retries: 30
+  delay: 2
+  when: not ansible_check_mode
+
+- name: Read models of the llama.cpp router
+  ansible.builtin.uri:
+    url: 'http://{{ llama_cpp_listen }}:{{ llama_cpp_port }}/v1/models'
+    headers:
+      Authorization: 'Bearer {{ llama_cpp_api_keys[0].key }}'
+    return_content: true
+  register: llama_cpp_router_models
+  no_log: true
+  when: not ansible_check_mode
+
+- name: Verify the router lists all configured models
+  ansible.builtin.assert:
+    that:
+      - llama_cpp_missing | length == 0
+    fail_msg: 'The router does not list: {{ llama_cpp_missing }}'
+  vars:
+    llama_cpp_missing: >-
+      {{ llama_cpp_models | map(attribute='name')
+         | difference(llama_cpp_router_models.json.data | map(attribute='id')) }}
+  when: not ansible_check_mode

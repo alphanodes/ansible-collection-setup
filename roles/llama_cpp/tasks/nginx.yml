@@ -1,0 +1,25 @@
+---
+
+# allow/deny on server level, so it covers every location
+- name: Setup nginx_mono for llama.cpp
+  ansible.builtin.include_role:
+    name: alphanodes.setup.nginx_mono
+  vars:
+    nginx_mono_service_name: llama_cpp
+    nginx_mono_service_config:
+      server_name: '{{ llama_cpp_vhost_server }}'
+      proxy_pass: 'http://{{ llama_cpp_listen }}:{{ llama_cpp_port }}'
+      proxy_timeout: '{{ llama_cpp_proxy_timeout }}'
+      vhost_for_zabbix: '{{ llama_cpp_vhost_for_zabbix }}'
+      letsencrypt: '{{ llama_cpp_vhost_letsencrypt }}'
+      letsencrypt_cert: '{{ llama_cpp_vhost_letsencrypt_cert }}'
+      letsencrypt_key: '{{ llama_cpp_vhost_letsencrypt_key }}'
+      raw_actions: >-
+        {{ llama_cpp_allowed_sources | map('regex_replace', '^(.*)$', 'allow \1;') | list
+           + ['deny all;',
+              '# streamed answers (server-sent events) must not wait in a buffer',
+              'proxy_buffering off;',
+              '# metrics would show usage per model, no client needs them',
+              'location ~ ^/(metrics|slots) {',
+              '  return 404;',
+              '}'] }}

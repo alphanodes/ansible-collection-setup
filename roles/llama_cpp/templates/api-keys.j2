@@ -1,0 +1,6 @@
+{{ managed_by_ansible | comment }}
+# One key per client, a line starting with # is a comment
+{% for api_key in llama_cpp_api_keys %}
+# {{ api_key.name }}
+{{ api_key.key }}
+{% endfor %}

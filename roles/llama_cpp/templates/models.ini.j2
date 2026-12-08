@@ -1,0 +1,16 @@
+{{ managed_by_ansible | comment(decoration='; ') }}
+; Model presets of the llama.cpp router, the section name is the model id
+version = 1
+
+[*]
+{% for key, value in llama_cpp_preset_defaults.items() %}
+{{ key }} = {{ (value | string | lower) if value is boolean else value }}
+{% endfor %}
+{% for model in llama_cpp_models %}
+
+[{{ model.name }}]
+model = {{ llama_cpp_models_dir }}/{{ model.file }}
+{% for key, value in (model.settings | default({})).items() %}
+{{ key }} = {{ (value | string | lower) if value is boolean else value }}
+{% endfor %}
+{% endfor %}

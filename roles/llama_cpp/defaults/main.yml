@@ -1,0 +1,84 @@
+---
+
+# llama.cpp server in router mode: one service serves several models, the
+# "model" field of a request selects the model. Prebuilt release builds of
+# https://github.com/ggml-org/llama.cpp/releases for x86_64 and aarch64.
+
+# Build tag of the release (bNNNNN). The versioned releases (v1.1.1) carry no
+# binaries, b12977 is the same commit as v1.1.1. There is no 'latest', new
+# builds appear several times a day.
+llama_cpp_version: b12977
+
+# Release variant: cpu, cuda-12.8 or cuda-13.5 (aarch64: cpu and cuda-13.5
+# only, the release has no cuda-12.8 build for it). The CUDA variants need the
+# NVIDIA driver (alphanodes.setup.nvidia_driver), their CUDA runtime comes
+# with the release, a CUDA toolkit is not required.
+llama_cpp_variant: cuda-12.8
+
+llama_cpp_github_repo: ggml-org/llama.cpp
+
+llama_cpp_base_dir: /srv/llama_cpp
+llama_cpp_models_dir: '{{ llama_cpp_base_dir }}/models'
+# Number of release directories kept for a quick rollback (including current)
+llama_cpp_keep_releases: 2
+
+llama_cpp_user: llama
+llama_cpp_group: llama
+
+# The router only listens on loopback, clients come through nginx
+llama_cpp_listen: 127.0.0.1
+# Explicit port, the upstream default changed to 9931
+llama_cpp_port: 8080
+# Maximum number of models loaded at the same time (least recently used
+# ones are unloaded)
+llama_cpp_models_max: 4
+# Further arguments of the router. --no-ui and --no-slots are always set
+# (the slots endpoint is on by default and shows prompts of running requests).
+llama_cpp_server_extra_args: []
+
+# One key per client, so a single client can be locked out:
+# llama_cpp_api_keys:
+#   - name: redmine
+#     key: '{{ vault_llama_cpp_redmine_key }}'
+llama_cpp_api_keys: []
+
+# [*] section of models.ini, applies to all models
+llama_cpp_preset_defaults:
+  n-gpu-layers: 99
+
+# Models of the router. name is the model id for clients, settings are the
+# keys of models.ini (command line arguments without dashes, plus
+# load-on-startup and stop-timeout).
+# With url the role downloads the file and checks sha256. Without url the
+# file has to be copied to llama_cpp_models_dir by hand, the role only
+# checks sha256. name, file and sha256 are required.
+# GGUF files in llama_cpp_models_dir that no model uses (as file or as a
+# .gguf value in settings, e.g. mmproj) are removed.
+# llama_cpp_models:
+#   - name: qwen3-reranker-0.6b
+#     file: qwen3-reranker-0.6b-q8_0.gguf
+#     url: https://huggingface.co/ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF/resolve/main/qwen3-reranker-0.6b-q8_0.gguf
+#     sha256: 22c9979ce4fbcdc5acdc310c6641c32797eff1aa980b8f7a2db8a8ea23429a48
+#     settings:
+#       reranking: true
+#       load-on-startup: false
+llama_cpp_models: []
+
+# nginx vhost (nginx_mono)
+llama_cpp_vhost_server: '{{ ansible_host }}'
+llama_cpp_vhost_letsencrypt: true
+llama_cpp_vhost_letsencrypt_cert: /etc/letsencrypt/live/{{ letsencrypt_default_cert | default(ansible_host) }}/fullchain.pem
+llama_cpp_vhost_letsencrypt_key: /etc/letsencrypt/live/{{ letsencrypt_default_cert | default(ansible_host) }}/privkey.pem
+llama_cpp_vhost_for_zabbix: true
+# Client addresses or networks allowed by nginx, all others get 403.
+# Empty denies every client.
+llama_cpp_allowed_sources: []
+# Seconds for long answers and large embedding batches
+llama_cpp_proxy_timeout: 600
+
+# Libraries the release builds need beyond a minimal system
+llama_cpp_packages:
+  - libgomp1
+
+# set it to true, if you want to remove llama.cpp
+llama_cpp_remove: false

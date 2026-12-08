@@ -1,0 +1,52 @@
+---
+
+# tmp_dest: an 18 GB model must not land in the tmp directory of the root
+# filesystem first
+- name: Download llama.cpp models
+  ansible.builtin.get_url:
+    url: '{{ item.url }}'
+    dest: '{{ llama_cpp_models_dir }}/{{ item.file }}'
+    checksum: 'sha256:{{ item.sha256 | lower }}'
+    tmp_dest: '{{ llama_cpp_models_dir }}'
+    owner: root
+    group: '{{ llama_cpp_group }}'
+    mode: '0640'
+  loop: "{{ llama_cpp_models | selectattr('url', 'defined') | list }}"
+  loop_control:
+    label: '{{ item.name }}'
+  notify: Restart llama-cpp
+
+# Models without url are copied by hand, the role only verifies them
+- name: Check manually copied llama.cpp models
+  ansible.builtin.stat:
+    path: '{{ llama_cpp_models_dir }}/{{ item.file }}'
+    get_checksum: true
+    checksum_algorithm: sha256
+  loop: "{{ llama_cpp_models | selectattr('url', 'undefined') | list }}"
+  loop_control:
+    label: '{{ item.name }}'
+  register: llama_cpp_manual_models
+
+- name: Verify manually copied llama.cpp models
+  ansible.builtin.assert:
+    that:
+      - item.stat.exists
+      - item.stat.checksum == item.item.sha256 | lower
+    fail_msg: >-
+      Model {{ item.item.name }} needs {{ llama_cpp_models_dir }}/{{ item.item.file }}
+      with sha256 {{ item.item.sha256 }}, copy it to the host first
+      (found: {{ item.stat.checksum | default('no file') }})
+  loop: '{{ llama_cpp_manual_models.results }}'
+  loop_control:
+    label: '{{ item.item.name }}'
+
+# A copied file keeps the owner and mode of the copy
+- name: Set permissions of manually copied llama.cpp models
+  ansible.builtin.file:
+    path: '{{ llama_cpp_models_dir }}/{{ item.file }}'
+    owner: root
+    group: '{{ llama_cpp_group }}'
+    mode: '0640'
+  loop: "{{ llama_cpp_models | selectattr('url', 'undefined') | list }}"
+  loop_control:
+    label: '{{ item.name }}'

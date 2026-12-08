@@ -1,0 +1,32 @@
+{{ managed_by_ansible | comment }}
+[Unit]
+Description=llama.cpp server in router mode
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{ llama_cpp_user }}
+Group={{ llama_cpp_group }}
+WorkingDirectory={{ llama_cpp_base_dir }}
+# The router needs a writable HOME for the Hugging Face cache
+Environment=HOME={{ llama_cpp_base_dir }}/cache
+Environment=LLAMA_CACHE={{ llama_cpp_base_dir }}/cache/llama.cpp
+{% if llama_cpp_variant != 'cpu' %}
+# CUDA needs /dev/nvidia-uvm, NoNewPrivileges keeps the setuid
+# nvidia-modprobe of the CUDA library from loading it: load it as root
+ExecStartPre=+-/usr/bin/nvidia-modprobe -c0 -u
+{% endif %}
+ExecStart={{ llama_cpp_base_dir }}/current/llama-server --host {{ llama_cpp_listen }} --port {{ llama_cpp_port }} --api-key-file {{ llama_cpp_base_dir }}/api-keys --models-preset {{ llama_cpp_base_dir }}/models.ini --models-max {{ llama_cpp_models_max }} --no-ui --no-slots{% if llama_cpp_server_extra_args | length > 0 %} {{ llama_cpp_server_extra_args | join(' ') }}{% endif %}
+
+Restart=on-failure
+RestartSec=5
+# No PrivateDevices: the CUDA variants need /dev/nvidia*
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths={{ llama_cpp_base_dir }}/cache
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,45 @@
+---
+- name: Verify llama.cpp removal
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Check llama-cpp unit file is removed
+      ansible.builtin.stat:
+        path: /etc/systemd/system/llama-cpp.service
+      register: llama_cpp_unit
+      failed_when: llama_cpp_unit.stat.exists
+
+    - name: Check llama.cpp directory is removed
+      ansible.builtin.stat:
+        path: /srv/llama_cpp
+      register: llama_cpp_dir
+      failed_when: llama_cpp_dir.stat.exists
+
+    - name: Check nginx vhost of llama.cpp is removed
+      ansible.builtin.stat:
+        path: '{{ item }}'
+      register: llama_cpp_vhost
+      failed_when: llama_cpp_vhost.stat.exists or llama_cpp_vhost.stat.islnk | default(false)
+      loop:
+        - /etc/nginx/sites-available/llama_cpp.conf
+        - /etc/nginx/sites-enabled/llama_cpp.conf
+
+    - name: Check llama user is removed
+      ansible.builtin.getent:
+        database: passwd
+        key: llama
+      register: llama_cpp_user_entry
+      failed_when: false
+
+    - name: Verify llama user is removed
+      ansible.builtin.assert:
+        that:
+          - llama_cpp_user_entry.ansible_facts is not defined or 'llama' not in llama_cpp_user_entry.ansible_facts.getent_passwd
+        fail_msg: user llama still exists
+
+    - name: Check nothing listens on the router port
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8080/v1/models
+        timeout: 5
+      register: llama_cpp_port
+      failed_when: llama_cpp_port.status != -1

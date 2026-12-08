@@ -1,0 +1,13 @@
+---
+
+- name: Include setup tasks
+  ansible.builtin.import_tasks: setup.yml
+  tags:
+    - llama_cpp
+  when: not llama_cpp_remove | bool
+
+- name: Include remove tasks
+  ansible.builtin.import_tasks: remove.yml
+  tags:
+    - llama_cpp
+  when: llama_cpp_remove | bool

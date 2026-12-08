@@ -1,0 +1,193 @@
+---
+
+- name: Install required packages for llama.cpp
+  ansible.builtin.apt:
+    name: '{{ llama_cpp_packages }}'
+    state: present
+
+- name: Ensure llama.cpp group exists
+  ansible.builtin.group:
+    name: '{{ llama_cpp_group }}'
+    system: true
+
+- name: Ensure llama.cpp user exists
+  ansible.builtin.user:
+    name: '{{ llama_cpp_user }}'
+    group: '{{ llama_cpp_group }}'
+    system: true
+    shell: /usr/sbin/nologin
+    home: '{{ llama_cpp_base_dir }}'
+    create_home: false
+
+- name: Ensure llama.cpp directories exist
+  ansible.builtin.file:
+    path: '{{ item.path }}'
+    state: directory
+    owner: root
+    group: '{{ item.group }}'
+    mode: '{{ item.mode }}'
+  loop:
+    - path: '{{ llama_cpp_base_dir }}'
+      group: '{{ llama_cpp_group }}'
+      mode: '0750'
+    - path: '{{ llama_cpp_base_dir }}/releases'
+      group: root
+      mode: '0755'
+    - path: '{{ llama_cpp_models_dir }}'
+      group: '{{ llama_cpp_group }}'
+      mode: '0750'
+
+# The router scans the Hugging Face cache below HOME at startup and fails
+# without a writable directory, even with local model files only
+- name: Ensure llama.cpp cache directory exists
+  ansible.builtin.file:
+    path: '{{ llama_cpp_base_dir }}/cache'
+    state: directory
+    owner: '{{ llama_cpp_user }}'
+    group: '{{ llama_cpp_group }}'
+    mode: '0750'
+
+- name: Set llama.cpp release facts
+  ansible.builtin.set_fact:
+    llama_cpp_release_dir: '{{ llama_cpp_base_dir }}/releases/{{ llama_cpp_version }}-{{ llama_cpp_variant }}'
+    # Release names: ubuntu-x64, ubuntu-arm64, ubuntu-cuda-12.8-x64, ...
+    llama_cpp_asset_suffix: >-
+      {{ ('' if llama_cpp_variant == 'cpu' else llama_cpp_variant ~ '-')
+         ~ ('arm64' if ansible_facts.architecture == 'aarch64' else 'x64') }}
+
+# Written after all archives are unpacked, a partly unpacked release (full
+# disk, aborted run) is installed again
+- name: Check whether the release is installed completely
+  ansible.builtin.stat:
+    path: '{{ llama_cpp_release_dir }}/.complete'
+  register: llama_cpp_release_complete
+
+- name: Fetch llama.cpp release from GitHub API
+  ansible.builtin.uri:
+    url: 'https://api.github.com/repos/{{ llama_cpp_github_repo }}/releases/tags/{{ llama_cpp_version }}'
+    headers: "{{ {'Authorization': 'Bearer ' ~ github_api_token} if github_api_token | default('') | length > 0 else {} }}"
+    return_content: true
+  register: llama_cpp_release
+  check_mode: false
+  no_log: "{{ github_api_token | default('') | length > 0 }}"
+  when: not llama_cpp_release_complete.stat.exists
+
+- name: Install llama.cpp release {{ llama_cpp_version }}
+  when: not llama_cpp_release_complete.stat.exists
+  block:
+    # The CUDA variants need the CUDA runtime of the release next to the
+    # binaries, which find their libraries through RPATH $ORIGIN
+    - name: Find llama.cpp release assets
+      ansible.builtin.set_fact:
+        llama_cpp_assets: >-
+          {{ llama_cpp_release.json.assets
+             | selectattr('name', 'in', llama_cpp_asset_names)
+             | list }}
+      vars:
+        llama_cpp_asset_names: >-
+          {{ ['llama-' ~ llama_cpp_version ~ '-bin-ubuntu-' ~ llama_cpp_asset_suffix ~ '.tar.gz']
+             + ([] if llama_cpp_variant == 'cpu'
+                else ['cudart-llama-' ~ llama_cpp_version ~ '-bin-ubuntu-' ~ llama_cpp_asset_suffix ~ '.tar.gz']) }}
+
+    - name: Check llama.cpp release assets
+      ansible.builtin.assert:
+        that:
+          - llama_cpp_assets | length == (1 if llama_cpp_variant == 'cpu' else 2)
+          - llama_cpp_assets | selectattr('digest', 'falsy') | list | length == 0
+        fail_msg: >-
+          Release {{ llama_cpp_version }} has no complete {{ llama_cpp_variant }}
+          build for {{ ansible_facts.architecture }} with checksums:
+          {{ llama_cpp_assets | map(attribute='name') | list }}
+
+    # tempfile does not run in check mode, check mode stops after the lookup
+    - name: Download and unpack llama.cpp release
+      when: not ansible_check_mode
+      block:
+        - name: Create temporary download directory
+          ansible.builtin.tempfile:
+            state: directory
+            suffix: llama_cpp
+          register: llama_cpp_download_dir
+
+        - name: Download llama.cpp release assets
+          ansible.builtin.get_url:
+            url: '{{ item.browser_download_url }}'
+            dest: '{{ llama_cpp_download_dir.path }}/{{ item.name }}'
+            checksum: '{{ item.digest }}'
+            mode: '0644'
+          loop: '{{ llama_cpp_assets }}'
+          loop_control:
+            label: '{{ item.name }}'
+
+        - name: Create release directory
+          ansible.builtin.file:
+            path: '{{ llama_cpp_release_dir }}'
+            state: directory
+            owner: root
+            group: root
+            mode: '0755'
+
+        # Both archives have one top directory with flat files
+        - name: Unpack llama.cpp release assets
+          ansible.builtin.unarchive:
+            src: '{{ llama_cpp_download_dir.path }}/{{ item.name }}'
+            dest: '{{ llama_cpp_release_dir }}'
+            remote_src: true
+            extra_opts:
+              - --strip-components=1
+            owner: root
+            group: root
+          loop: '{{ llama_cpp_assets }}'
+          loop_control:
+            label: '{{ item.name }}'
+
+        - name: Mark llama.cpp release as complete
+          ansible.builtin.copy:
+            dest: '{{ llama_cpp_release_dir }}/.complete'
+            content: "{{ llama_cpp_assets | map(attribute='name') | join('\n') }}\n"
+            owner: root
+            group: root
+            mode: '0644'
+
+      always:
+        - name: Remove temporary download directory
+          ansible.builtin.file:
+            path: '{{ llama_cpp_download_dir.path }}'
+            state: absent
+          when: llama_cpp_download_dir.path is defined
+
+# Before the link switches, so a broken build never becomes current
+- name: Check llama-server runs
+  ansible.builtin.command: '{{ llama_cpp_release_dir }}/llama-server --version'
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode or llama_cpp_release_complete.stat.exists
+
+# --version passes even when the CUDA backend fails to load (it is a plugin)
+- name: List devices of llama.cpp
+  ansible.builtin.command: '{{ llama_cpp_release_dir }}/llama-server --list-devices'
+  register: llama_cpp_devices
+  changed_when: false
+  check_mode: false
+  when:
+    - llama_cpp_variant != 'cpu'
+    - not ansible_check_mode or llama_cpp_release_complete.stat.exists
+
+- name: Check llama.cpp sees a CUDA device
+  ansible.builtin.assert:
+    that:
+      - llama_cpp_devices.stdout is search('CUDA')
+    fail_msg: >-
+      llama-server lists no CUDA device (driver missing, or loaded module and
+      libraries differ until a reboot): {{ llama_cpp_devices.stdout_lines }}
+  when:
+    - llama_cpp_variant != 'cpu'
+    - llama_cpp_devices.stdout is defined
+
+- name: Link current llama.cpp release
+  ansible.builtin.file:
+    src: '{{ llama_cpp_release_dir }}'
+    dest: '{{ llama_cpp_base_dir }}/current'
+    state: link
+    force: true
+  notify: Restart llama-cpp

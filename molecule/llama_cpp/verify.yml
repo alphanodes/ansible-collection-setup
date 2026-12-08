@@ -1,0 +1,178 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: true
+  vars:
+    llama_cpp_test_auth:
+      Authorization: Bearer test-key-not-secret
+  tasks:
+    - name: Check llama-cpp service is running
+      ansible.builtin.systemd_service:
+        name: llama-cpp
+      register: llama_cpp_service
+
+    - name: Verify llama-cpp service is active
+      ansible.builtin.assert:
+        that:
+          - llama_cpp_service.status.ActiveState == 'active'
+        fail_msg: llama-cpp is not active
+
+    - name: Read current release link
+      ansible.builtin.stat:
+        path: /srv/llama_cpp/current
+      register: llama_cpp_current
+
+    - name: Verify current release
+      ansible.builtin.assert:
+        that:
+          - llama_cpp_current.stat.islnk
+          - llama_cpp_current.stat.lnk_source == '/srv/llama_cpp/releases/b12977-cpu'
+        fail_msg: "current points to {{ llama_cpp_current.stat.lnk_source | default('nothing') }}"
+
+    # The router must only listen on loopback, nginx is the way in
+    - name: Connect to the router on the container address
+      ansible.builtin.uri:
+        url: "http://{{ ansible_facts.default_ipv4.address }}:8080/v1/models"
+        timeout: 5
+      register: llama_cpp_external
+      failed_when: false
+
+    - name: Verify the router is not reachable from outside
+      ansible.builtin.assert:
+        that:
+          - llama_cpp_external.status == -1
+        fail_msg: "router answered on {{ ansible_facts.default_ipv4.address }}:8080"
+
+    # Only 127.0.0.1 is in llama_cpp_allowed_sources
+    - name: Request models via nginx from a source that is not allowed
+      ansible.builtin.uri:
+        url: "http://{{ ansible_facts.default_ipv4.address }}/v1/models"
+        headers: "{{ llama_cpp_test_auth | combine({'Host': 'localhost'}) }}"
+        status_code: 403
+
+    - name: Request models without API key via nginx
+      ansible.builtin.uri:
+        url: http://127.0.0.1/v1/models
+        headers:
+          Host: localhost
+        status_code: 401
+
+    - name: Request models with API key via nginx
+      ansible.builtin.uri:
+        url: http://127.0.0.1/v1/models
+        headers: "{{ llama_cpp_test_auth | combine({'Host': 'localhost'}) }}"
+        return_content: true
+      register: llama_cpp_models_response
+
+    - name: Verify the configured model is listed
+      ansible.builtin.assert:
+        that:
+          - "'stories' in (llama_cpp_models_response.json.data | map(attribute='id') | list)"
+        fail_msg: "models: {{ llama_cpp_models_response.json.data | map(attribute='id') | list }}"
+
+    # stories260K has no chat template, so a plain completion
+    - name: Request a completion via nginx
+      ansible.builtin.uri:
+        url: http://127.0.0.1/v1/completions
+        method: POST
+        headers: "{{ llama_cpp_test_auth | combine({'Host': 'localhost'}) }}"
+        body_format: json
+        body:
+          model: stories
+          prompt: Once upon a time
+          max_tokens: 8
+        return_content: true
+      register: llama_cpp_completion
+      until: llama_cpp_completion.status == 200
+      retries: 30
+      delay: 2
+
+    - name: Verify the completion has text
+      ansible.builtin.assert:
+        that:
+          - llama_cpp_completion.json.choices[0].text | length > 0
+        fail_msg: "empty completion: {{ llama_cpp_completion.json }}"
+
+    - name: Request blocked endpoints via nginx
+      ansible.builtin.uri:
+        url: "http://127.0.0.1/{{ item }}"
+        headers: "{{ llama_cpp_test_auth | combine({'Host': 'localhost'}) }}"
+        status_code: 404
+      loop:
+        - metrics
+        - slots
+
+    - name: Request a streamed completion via nginx
+      ansible.builtin.uri:
+        url: http://127.0.0.1/v1/completions
+        method: POST
+        headers: "{{ llama_cpp_test_auth | combine({'Host': 'localhost'}) }}"
+        body_format: json
+        body:
+          model: stories
+          prompt: Once upon a time
+          max_tokens: 4
+          stream: true
+        return_content: true
+      register: llama_cpp_stream
+
+    - name: Verify the answer is streamed as server-sent events
+      ansible.builtin.assert:
+        that:
+          - "llama_cpp_stream.content is search('^data: ', multiline=true)"
+        fail_msg: "no events: {{ llama_cpp_stream.content[:200] }}"
+
+    # --no-slots in router mode, not only the 404 of nginx
+    - name: Request slots of a model on the router directly
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8080/slots?model=stories
+        headers: '{{ llama_cpp_test_auth }}'
+        status_code: 501
+
+    - name: Read files with keys and presets
+      ansible.builtin.stat:
+        path: '/srv/llama_cpp/{{ item }}'
+      register: llama_cpp_config_files
+      loop:
+        - api-keys
+        - models.ini
+
+    - name: Verify files with keys and presets are readable for the service only
+      ansible.builtin.assert:
+        that:
+          - item.stat.pw_name == 'root'
+          - item.stat.gr_name == 'llama'
+          - item.stat.mode == '0640'
+        fail_msg: "{{ item.item }}: {{ item.stat.pw_name }}:{{ item.stat.gr_name }} {{ item.stat.mode }}"
+      loop: '{{ llama_cpp_config_files.results }}'
+      loop_control:
+        label: '{{ item.item }}'
+
+    - name: Read the model copied by hand
+      ansible.builtin.stat:
+        path: /srv/llama_cpp/models/stories-manual.gguf
+      register: llama_cpp_manual_model
+
+    - name: Verify the role fixed owner and mode of the copied model
+      ansible.builtin.assert:
+        that:
+          - llama_cpp_manual_model.stat.gr_name == 'llama'
+          - llama_cpp_manual_model.stat.mode == '0640'
+        fail_msg: "{{ llama_cpp_manual_model.stat.gr_name }} {{ llama_cpp_manual_model.stat.mode }}"
+
+    - name: Verify the model copied by hand is listed
+      ansible.builtin.assert:
+        that:
+          - "'stories-manual' in (llama_cpp_models_response.json.data | map(attribute='id') | list)"
+
+    - name: Check the unused model file is removed
+      ansible.builtin.stat:
+        path: /srv/llama_cpp/models/unused.gguf
+      register: llama_cpp_unused_model
+      failed_when: llama_cpp_unused_model.stat.exists
+
+    - name: Read the release marker
+      ansible.builtin.stat:
+        path: /srv/llama_cpp/current/.complete
+      register: llama_cpp_marker
+      failed_when: not llama_cpp_marker.stat.exists

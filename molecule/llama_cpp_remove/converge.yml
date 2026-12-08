@@ -1,0 +1,65 @@
+---
+- name: Converge - Install llama.cpp
+  hosts: all
+  become: true
+
+  pre_tasks:
+    - name: Update apt cache
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 600
+      changed_when: false
+
+  vars:
+    # nginx_mono without SSL for testing
+    nginx_with_ssl: false
+    nginx_with_ipv6: false
+    nginx_force_ssl: false
+    nginx_with_http3: false
+    nginx_with_reuseport: true
+    nginx_resolver: ['8.8.8.8', '8.8.4.4']
+    hoster: 'local'
+    ssl_certs: []
+
+    # CPU build, a container has no GPU
+    llama_cpp_variant: cpu
+    llama_cpp_api_keys:
+      - name: molecule
+        key: test-key-not-secret
+    # stories260K is the model of the llama.cpp server tests (1.2 MB)
+    llama_cpp_models:
+      - name: stories
+        file: stories260K.gguf
+        url: https://huggingface.co/ggml-org-dev/stories260K/resolve/main/stories260K.gguf
+        sha256: 270cba1bd5109f42d03350f60406024560464db173c0e387d91f0426d3bd256d
+        settings:
+          ctx-size: 512
+          load-on-startup: true
+    llama_cpp_preset_defaults: {}
+    llama_cpp_vhost_server: localhost
+    llama_cpp_vhost_letsencrypt: false
+    llama_cpp_vhost_for_zabbix: false
+    llama_cpp_allowed_sources:
+      - 127.0.0.1
+
+  roles:
+    - role: alphanodes.setup.llama_cpp
+
+- name: Converge - Remove llama.cpp
+  hosts: all
+  become: true
+
+  vars:
+    nginx_with_ssl: false
+    nginx_with_ipv6: false
+    nginx_force_ssl: false
+    nginx_with_http3: false
+    nginx_with_reuseport: true
+    nginx_resolver: ['8.8.8.8', '8.8.4.4']
+    hoster: 'local'
+    ssl_certs: []
+    llama_cpp_remove: true
+    llama_cpp_vhost_server: localhost
+
+  roles:
+    - role: alphanodes.setup.llama_cpp

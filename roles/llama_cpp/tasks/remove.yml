@@ -1,0 +1,47 @@
+---
+
+- name: Stop llama-cpp service
+  ansible.builtin.systemd_service:
+    name: llama-cpp
+    state: stopped
+    enabled: false
+  failed_when: false
+
+- name: Remove llama-cpp systemd service
+  ansible.builtin.file:
+    path: /etc/systemd/system/llama-cpp.service
+    state: absent
+
+- name: Reload systemd daemon
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: Disable nginx vhost of llama.cpp
+  ansible.builtin.include_role:
+    name: alphanodes.setup.nginx_mono
+  vars:
+    nginx_mono_service_name: llama_cpp
+    nginx_mono_service_enabled: false
+    nginx_mono_service_config:
+      server_name: '{{ llama_cpp_vhost_server }}'
+
+- name: Remove nginx vhost of llama.cpp
+  ansible.builtin.file:
+    path: /etc/nginx/sites-available/llama_cpp.conf
+    state: absent
+
+# Releases, models, presets and keys
+- name: Remove llama.cpp directory
+  ansible.builtin.file:
+    path: '{{ llama_cpp_base_dir }}'
+    state: absent
+
+- name: Remove llama.cpp user
+  ansible.builtin.user:
+    name: '{{ llama_cpp_user }}'
+    state: absent
+
+- name: Remove llama.cpp group
+  ansible.builtin.group:
+    name: '{{ llama_cpp_group }}'
+    state: absent

@@ -1,0 +1,43 @@
+---
+
+# After the restart, so neither the running release nor a model in use
+# disappears while the old router is still active
+
+- name: Find installed llama.cpp releases
+  ansible.builtin.find:
+    paths: '{{ llama_cpp_base_dir }}/releases'
+    file_type: directory
+  register: llama_cpp_releases
+
+- name: Remove old llama.cpp releases
+  ansible.builtin.file:
+    path: '{{ item.path }}'
+    state: absent
+  loop: >-
+    {{ (llama_cpp_releases.files
+        | rejectattr('path', 'equalto', llama_cpp_release_dir)
+        | sort(attribute='mtime', reverse=true))[llama_cpp_keep_releases | int - 1:] }}
+  loop_control:
+    label: '{{ item.path | basename }}'
+
+- name: Find llama.cpp model files
+  ansible.builtin.find:
+    paths: '{{ llama_cpp_models_dir }}'
+    patterns: '*.gguf'
+  register: llama_cpp_model_files
+
+# Files of models and GGUF values of their settings (mmproj, draft model)
+- name: Remove llama.cpp model files no model uses
+  ansible.builtin.file:
+    path: '{{ item.path }}'
+    state: absent
+  loop: '{{ llama_cpp_model_files.files }}'
+  loop_control:
+    label: '{{ item.path | basename }}'
+  when: item.path | basename not in llama_cpp_used_files
+  vars:
+    llama_cpp_used_files: >-
+      {{ llama_cpp_models | map(attribute='file') | list
+         + (llama_cpp_models | map(attribute='settings', default={}) | map('dict2items') | flatten
+            | map(attribute='value') | map('string') | select('match', '.*\.gguf$')
+            | map('basename') | list) }}
