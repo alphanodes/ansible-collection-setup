@@ -105,6 +105,24 @@
       changed_when: false
       failed_when: dovecot_dh_grep.rc != 1
 
+    - name: Negotiate TLS 1.3 over IMAP STARTTLS
+      ansible.builtin.command: >-
+        openssl s_client -connect 127.0.0.1:143 -starttls imap -tls1_3
+      args:
+        stdin: ''
+      register: dovecot_tls13
+      changed_when: false
+      failed_when: dovecot_tls13.stdout is not search('New, TLSv1.3')
+
+    - name: Verify TLS 1.2 is refused
+      ansible.builtin.command: >-
+        openssl s_client -connect 127.0.0.1:143 -starttls imap -tls1_2
+      args:
+        stdin: ''
+      register: dovecot_tls12
+      changed_when: false
+      failed_when: dovecot_tls12.rc == 0 or dovecot_tls12.stdout is search('New, TLSv1.2')
+
     - name: Verify dovecot user is in ssl-cert group
       ansible.builtin.command: groups dovecot
       register: dovecot_groups
