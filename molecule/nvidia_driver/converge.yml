@@ -1,0 +1,23 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+
+  pre_tasks:
+    # Debian's own 550 driver lives in non-free, so the test shows that the
+    # pinning beats it
+    - name: Enable contrib and non-free of Debian
+      ansible.builtin.replace:
+        path: /etc/apt/sources.list.d/debian.sources
+        regexp: '^Components: main$'
+        replace: 'Components: main contrib non-free non-free-firmware'
+
+    - name: Update apt cache
+      ansible.builtin.apt:
+        update_cache: true
+
+  roles:
+    # A container has neither a GPU nor the kernel headers of the host, so
+    # DKMS cannot build the module. Repository and pinning are tested.
+    - role: alphanodes.setup.nvidia_driver
+      nvidia_driver_install_packages: false

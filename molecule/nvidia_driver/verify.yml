@@ -1,0 +1,46 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read NVIDIA repository file
+      ansible.builtin.slurp:
+        src: /etc/apt/sources.list.d/nvidia-cuda.sources
+      register: nvidia_driver_sources
+
+    - name: Verify NVIDIA repository points to debian13
+      ansible.builtin.assert:
+        that:
+          - "'compute/cuda/repos/debian13/x86_64' in (nvidia_driver_sources.content | b64decode)"
+        fail_msg: NVIDIA repository is missing or points to the wrong distribution
+
+    - name: Check NVIDIA repository key exists
+      ansible.builtin.stat:
+        path: /etc/apt/keyrings/nvidia-cuda.asc
+      register: nvidia_driver_key
+      failed_when: not nvidia_driver_key.stat.exists
+
+    - name: Read pinning package status
+      ansible.builtin.command: dpkg-query --showformat='${Status}' --show nvidia-driver-pinning-620
+      register: nvidia_driver_pinning_status
+      changed_when: false
+      failed_when: false
+
+    - name: Verify pinning package is installed
+      ansible.builtin.assert:
+        that:
+          - "'install ok installed' in nvidia_driver_pinning_status.stdout"
+        fail_msg: nvidia-driver-pinning-620 is not installed
+
+    # nvidia-kernel-support exists in Debian non-free (550) and at NVIDIA
+    - name: Read apt policy of nvidia-kernel-support
+      ansible.builtin.command: apt-cache policy nvidia-kernel-support
+      register: nvidia_driver_policy
+      changed_when: false
+
+    - name: Verify the pinning beats Debian's 550
+      ansible.builtin.assert:
+        that:
+          - nvidia_driver_policy.stdout is search('550\.')
+          - nvidia_driver_policy.stdout is search('Candidate:\s+620\.')
+        fail_msg: "Debian's 550 is missing or the candidate is not 620.x: {{ nvidia_driver_policy.stdout }}"

@@ -1,0 +1,43 @@
+---
+
+# NVIDIA driver from the CUDA repository of NVIDIA, compute-only with the open
+# kernel modules. Debian only ships the 550 branch, which does not support
+# Blackwell GPUs.
+# see https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/debian.html
+
+# Driver lock, installed as package nvidia-driver-pinning-<value> before the
+# driver. Either a branch ('620': updates within the branch arrive with every
+# apt dist-upgrade) or an exact version ('620.70.10': updates only when this
+# value changes). After an update the loaded module and the libraries differ
+# until the next reboot, new CUDA processes fail with "Driver/library version
+# mismatch", so production hosts should lock an exact version.
+# R620 is the long term support branch available for Debian 13 (end of life
+# September 2029, R580 has no packages for Debian 13), covers CUDA 13 and,
+# through backward compatibility, CUDA 12.x.
+# see https://docs.nvidia.com/datacenter/tesla/drivers/supported-drivers-and-cuda-toolkit-versions.html
+nvidia_driver_pin: '620'
+
+nvidia_driver_apt_url: https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/
+# The key file differs per repository, the cuda-archive-keyring.gpg of the
+# installation guide does not exist for debian13
+nvidia_driver_apt_signed_by: '{{ nvidia_driver_apt_url }}8793F200.pub'
+
+# Compute-only: CUDA userspace without X or desktop components. The nouveau
+# blacklist and the initramfs update come with nvidia-kernel-support.
+nvidia_driver_packages:
+  - nvidia-driver-cuda
+  - nvidia-kernel-open-dkms
+
+# DKMS builds the module for every kernel with headers. The metapackage brings
+# the headers of the newest kernel, which is the one after the next reboot.
+# Headers of an older running kernel are left out: Debian removes them from
+# the archive once a newer kernel is released.
+nvidia_driver_header_packages:
+  - linux-headers-amd64
+
+# false installs only repository and pinning (Molecule: containers have no
+# GPU and no kernel headers of the host)
+nvidia_driver_install_packages: true
+
+# set it to true, if you want to remove the driver and the repository
+nvidia_driver_remove: false

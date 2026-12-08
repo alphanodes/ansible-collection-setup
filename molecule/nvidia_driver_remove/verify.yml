@@ -1,0 +1,28 @@
+---
+- name: Verify NVIDIA driver removal
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Check NVIDIA repository file is removed
+      ansible.builtin.stat:
+        path: /etc/apt/sources.list.d/nvidia-cuda.sources
+      register: nvidia_driver_sources
+      failed_when: nvidia_driver_sources.stat.exists
+
+    - name: Read pinning package status
+      ansible.builtin.command: dpkg-query --showformat='${Status}' --show nvidia-driver-pinning-620
+      register: nvidia_driver_pinning_status
+      changed_when: false
+      failed_when: false
+
+    - name: Verify pinning package is removed
+      ansible.builtin.assert:
+        that:
+          - "'install ok installed' not in nvidia_driver_pinning_status.stdout"
+        fail_msg: nvidia-driver-pinning-620 is still installed
+
+    - name: Check NVIDIA repository key is removed
+      ansible.builtin.stat:
+        path: /etc/apt/keyrings/nvidia-cuda.asc
+      register: nvidia_driver_key
+      failed_when: nvidia_driver_key.stat.exists

@@ -1,0 +1,22 @@
+---
+
+dependencies:
+  - role: alphanodes.setup.common
+    public: true
+
+galaxy_info:
+  role_name: nvidia_driver
+  namespace: alphanodes
+  author: Alexander Meindl
+  description: Install the NVIDIA driver from the CUDA repository of NVIDIA
+  company: AlphaNodes
+  license: MIT
+  min_ansible_version: "2.18"
+  platforms:
+    - name: Debian
+      versions:
+        - trixie
+  galaxy_tags:
+    - nvidia
+    - gpu
+    - cuda

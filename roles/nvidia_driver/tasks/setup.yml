@@ -1,0 +1,87 @@
+---
+
+# Repository path, key file and header packages are specific to Debian 13
+# on x86_64
+- name: Check supported distribution
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.distribution == 'Debian'
+      - ansible_facts.distribution_major_version == '13'
+      - ansible_facts.architecture == 'x86_64'
+    fail_msg: nvidia_driver supports Debian 13 on x86_64 only
+
+- name: Add NVIDIA CUDA apt repository
+  ansible.builtin.deb822_repository:
+    name: nvidia-cuda
+    uris: '{{ nvidia_driver_apt_url }}'
+    types: deb
+    suites: /
+    signed_by: '{{ nvidia_driver_apt_signed_by }}'
+    state: present
+  register: nvidia_driver_repo
+
+- name: Gather installed packages
+  ansible.builtin.package_facts:
+
+# All pinning packages write the same conffile, NVIDIA documents a change
+# with --purge of the previous one
+- name: Purge other NVIDIA pinning packages
+  ansible.builtin.apt:
+    name: '{{ nvidia_driver_other_pins }}'
+    state: absent
+    purge: true
+  vars:
+    nvidia_driver_other_pins: >-
+      {{ ansible_facts.packages.keys()
+         | select('match', '^nvidia-driver-pinning-')
+         | reject('equalto', 'nvidia-driver-pinning-' ~ nvidia_driver_pin)
+         | list }}
+  when: nvidia_driver_other_pins | length > 0
+
+# Before the driver, so apt never picks another branch. The first apt task
+# after the repository refreshes the cache when the repository changed.
+- name: Install pinning package nvidia-driver-pinning-{{ nvidia_driver_pin }}
+  ansible.builtin.apt:
+    name: 'nvidia-driver-pinning-{{ nvidia_driver_pin }}'
+    state: present
+    update_cache: '{{ nvidia_driver_repo.changed }}'
+  register: nvidia_driver_pinning
+
+- name: Install driver packages
+  when: nvidia_driver_install_packages | bool
+  block:
+    - name: Install kernel headers for DKMS
+      ansible.builtin.apt:
+        name: '{{ nvidia_driver_header_packages }}'
+        state: present
+
+    # A new pin moves the driver in this run (also downwards), otherwise
+    # updates are left to the lock and apt dist-upgrade
+    - name: Install NVIDIA driver packages
+      ansible.builtin.apt:
+        name: '{{ nvidia_driver_packages }}'
+        state: "{{ 'latest' if nvidia_driver_pinning.changed else 'present' }}"
+        allow_downgrade: '{{ nvidia_driver_pinning.changed }}'
+
+    - name: Read loaded NVIDIA module version
+      ansible.builtin.slurp:
+        src: /sys/module/nvidia/version
+      register: nvidia_driver_loaded
+      failed_when: false
+
+    - name: Read installed NVIDIA module version
+      ansible.builtin.command: dpkg-query --showformat='${Version}' --show nvidia-kernel-open-dkms
+      register: nvidia_driver_installed
+      changed_when: false
+
+    - name: Warn about required reboot
+      ansible.builtin.debug:
+        msg: >-
+          The loaded NVIDIA module
+          ({{ (nvidia_driver_loaded.content | b64decode | trim) if nvidia_driver_loaded.content is defined else 'none' }})
+          does not match the installed driver {{ nvidia_driver_installed.stdout }} on {{ inventory_hostname }}.
+          New CUDA processes fail until the host is rebooted, then check with nvidia-smi.
+      when: >-
+        nvidia_driver_loaded.content is not defined
+        or (nvidia_driver_loaded.content | b64decode | trim)
+           != (nvidia_driver_installed.stdout | regex_replace('-[^-]+$', ''))

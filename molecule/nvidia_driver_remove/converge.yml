@@ -1,0 +1,62 @@
+---
+- name: Converge - Install NVIDIA repository and pinning
+  hosts: all
+  become: true
+
+  pre_tasks:
+    - name: Update apt cache
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 600
+
+  roles:
+    # Without the driver packages, see molecule/nvidia_driver
+    - role: alphanodes.setup.nvidia_driver
+      nvidia_driver_install_packages: false
+
+# Switching the lock from the branch to an exact version must purge the
+# branch pinning package (all pinning packages share one conffile)
+- name: Converge - Lock an exact driver version
+  hosts: all
+  become: true
+
+  roles:
+    - role: alphanodes.setup.nvidia_driver
+      nvidia_driver_install_packages: false
+      nvidia_driver_pin: '620.70.06'
+
+  post_tasks:
+    - name: Read installed pinning packages
+      ansible.builtin.shell: set -o pipefail && dpkg-query --showformat='${Package} ${Status}\n' --show 'nvidia-driver-pinning-*' | awk '/install ok installed/ {print $1}'
+      args:
+        executable: /bin/bash
+      register: nvidia_driver_pins
+      changed_when: false
+
+    - name: Verify only the exact version lock is installed
+      ansible.builtin.assert:
+        that:
+          - nvidia_driver_pins.stdout_lines == ['nvidia-driver-pinning-620.70.06']
+        fail_msg: "Installed pinning packages: {{ nvidia_driver_pins.stdout_lines }}"
+
+    - name: Read candidate of nvidia-driver-cuda
+      ansible.builtin.shell: set -o pipefail && apt-cache policy nvidia-driver-cuda | awk '/Candidate:/ {print $2}'
+      args:
+        executable: /bin/bash
+      register: nvidia_driver_candidate
+      changed_when: false
+
+    - name: Verify the candidate is the locked version
+      ansible.builtin.assert:
+        that:
+          - nvidia_driver_candidate.stdout is match('620\\.70\\.06-')
+        fail_msg: "nvidia-driver-cuda candidate is {{ nvidia_driver_candidate.stdout }}, not 620.70.06"
+
+- name: Converge - Remove NVIDIA driver
+  hosts: all
+  become: true
+
+  roles:
+    - role: alphanodes.setup.nvidia_driver
+      nvidia_driver_install_packages: false
+      nvidia_driver_remove: true

@@ -1,0 +1,14 @@
+---
+
+# Removing nvidia-kernel-support also updates the initramfs (package postrm)
+- name: Remove NVIDIA driver and pinning packages
+  ansible.builtin.apt:
+    name: '{{ nvidia_driver_packages + ["nvidia-driver-pinning-*"] }}'
+    state: absent
+    purge: true
+    autoremove: true
+
+- name: Remove NVIDIA CUDA apt repository
+  ansible.builtin.deb822_repository:
+    name: nvidia-cuda
+    state: absent
