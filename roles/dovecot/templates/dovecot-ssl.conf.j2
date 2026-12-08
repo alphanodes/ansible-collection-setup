@@ -4,8 +4,8 @@ ssl = required
 
 ssl_server_cert_file = {{ dovecot_ssl_cert_file }}
 ssl_server_key_file = {{ dovecot_ssl_key_file }}
-{% if postfix_smtpd_tls_dh1024_param_file is defined %}
-ssl_server_dh_file = {{ postfix_smtpd_tls_dh1024_param_file }}
+{% if dovecot_ssl_dh_file | length > 0 %}
+ssl_server_dh_file = {{ dovecot_ssl_dh_file }}
 {% endif %}
 ssl_client_ca_dir = /etc/ssl/certs
 

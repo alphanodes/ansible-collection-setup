@@ -80,6 +80,19 @@
       register: mail_main_cf
       changed_when: false
 
+    - name: Read parameters of the master.cf services
+      ansible.builtin.command: /usr/sbin/postconf -P
+      register: mail_master_cf_params
+      changed_when: false
+
+    # postconf warns about every parameter that a future postfix version drops
+    - name: Verify postfix reports no obsolete parameters
+      ansible.builtin.assert:
+        that:
+          - mail_main_cf.stderr | length == 0
+          - mail_master_cf_params.stderr | length == 0
+        fail_msg: "postconf warns: {{ mail_main_cf.stderr_lines + mail_master_cf_params.stderr_lines }}"
+
     - name: Verify the vimbadmin lookups are configured
       ansible.builtin.assert:
         that:
@@ -116,6 +129,29 @@
           - mail_master_cf.stdout is search('(?m)^submission\s+inet\s+.*\ssmtpd(\s|$)')
           - mail_master_cf.stdout is search('(?m)^submission-header-cleanup\s')
         fail_msg: master.cf does not contain the expected services
+
+    # doveconf -n prints ssl_server_dh_file as dh_file inside ssl_server { }
+    - name: Read the effective dovecot configuration
+      ansible.builtin.command: doveconf -n
+      register: mail_doveconf
+      changed_when: false
+
+    - name: Verify dovecot uses the configured DH file
+      ansible.builtin.assert:
+        that:
+          - mail_doveconf.stdout is search('(?m)^\s+dh_file = ' ~ dovecot_ssl_dh_file ~ '$')
+        fail_msg: dovecot does not load {{ dovecot_ssl_dh_file }} as ssl_server_dh_file
+
+    # Without DH parameters dovecot 2.4 aborts a DHE key exchange
+    - name: Negotiate a DHE cipher with dovecot over IMAP STARTTLS
+      ansible.builtin.command: >-
+        openssl s_client -connect 127.0.0.1:143 -starttls imap -tls1_2
+        -cipher DHE-RSA-AES128-GCM-SHA256
+      args:
+        stdin: ''
+      register: mail_dovecot_dhe
+      changed_when: false
+      failed_when: mail_dovecot_dhe.stdout is not search('Cipher is DHE-RSA-AES128-GCM-SHA256')
 
     - name: Stat the postfix mysql map files
       ansible.builtin.stat:

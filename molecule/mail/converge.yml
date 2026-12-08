@@ -20,6 +20,20 @@
     - role: alphanodes.setup.mysql
 
   post_tasks:
+    - name: Install openssl for the DH parameters
+      ansible.builtin.apt:
+        name: openssl
+        state: present
+
+    # The predefined RFC 7919 group is created instantly, a random
+    # "openssl dhparam" run would slow down every converge.
+    - name: Create DH parameters for dovecot
+      ansible.builtin.command: >-
+        openssl genpkey -genparam -algorithm DH -pkeyopt group:ffdhe2048
+        -out {{ dovecot_ssl_dh_file }}
+      args:
+        creates: '{{ dovecot_ssl_dh_file }}'
+
     - name: Create vimbadmin database
       ansible.mysql.mysql_db:
         name: '{{ mail_db_name }}'

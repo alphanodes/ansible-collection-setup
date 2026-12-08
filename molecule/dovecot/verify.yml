@@ -99,6 +99,12 @@
       ansible.builtin.command: grep -q 'ssl_server_cert_file = /etc/ssl/certs/ssl-cert-snakeoil.pem' /etc/dovecot/dovecot-ssl.conf
       changed_when: false
 
+    - name: Verify dovecot-ssl.conf sets no DH file by default
+      ansible.builtin.command: grep -q 'ssl_server_dh_file' /etc/dovecot/dovecot-ssl.conf
+      register: dovecot_dh_grep
+      changed_when: false
+      failed_when: dovecot_dh_grep.rc != 1
+
     - name: Verify dovecot user is in ssl-cert group
       ansible.builtin.command: groups dovecot
       register: dovecot_groups

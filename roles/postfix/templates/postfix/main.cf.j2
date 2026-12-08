@@ -18,9 +18,6 @@ smtpd_tls_chain_files = {{ postfix_smtpd_tls_chain_files | join(',') }}
 {% if postfix_smtpd_tls_mandatory_protocols is defined %}
 smtpd_tls_mandatory_protocols = {{ postfix_smtpd_tls_mandatory_protocols }}
 {% endif %}
-{% if postfix_smtpd_tls_dh1024_param_file is defined %}
-smtpd_tls_dh1024_param_file = {{ postfix_smtpd_tls_dh1024_param_file }}
-{% endif %}
 {% if postfix_smtpd_tls_protocols is defined %}
 smtpd_tls_protocols = {{ postfix_smtpd_tls_protocols }}
 {% endif %}

@@ -32,6 +32,8 @@ dovecot_db_host: 127.0.0.1
 dovecot_postmaster_address: 'postmaster@{{ mail_test_domain }}'
 dovecot_ssl_cert_file: /etc/ssl/certs/ssl-cert-snakeoil.pem
 dovecot_ssl_key_file: /etc/ssl/private/ssl-cert-snakeoil.key
+# Generated in converge.yml, the verify runs a DHE handshake against it
+dovecot_ssl_dh_file: /etc/ssl/molecule-dhparams.pem
 # Both sides have to name the same header, otherwise the global sieve rule
 # matches nothing. This is the pairing that is broken with the role defaults.
 dovecot_spam_header_name: X-Spam
