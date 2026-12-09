@@ -132,6 +132,14 @@ gitlab_nginx_blocked_networks: []
 # This keeps crawlers off, it is no access control.
 gitlab_nginx_sign_in_required_paths: []
 
+# Container registry. With Let's Encrypt, omnibus enables it on its own on
+# port 5050 of the GitLab host. With an own certificate, set the url, e.g.
+# 'https://gitlab.example.com:5050', plus the registry certificate below.
+# gitlab_registry_external_url:
+# gitlab_registry_nginx_ssl_certificate:
+# gitlab_registry_nginx_ssl_certificate_key:
+# Only to override what omnibus derives, false turns the registry off in GitLab
+# gitlab_registry_enabled:
 gitlab_registry_nginx_listen_addresses: '{{ gitlab_nginx_listen_addresses }}'
 
 # Passthrough all downloads via GitLab instead of using Redirects to Object Storage.
@@ -334,7 +342,8 @@ gitlab_zabbix_userparameter_file: /etc/zabbix/zabbix_agent2.d/gitlab.conf
 # Container Registry metadata database mode. Required to avoid the v4.40.0
 # HandleGetStatistics panic that fires when registry runs in default 'prefer'
 # mode with filesystem-metadata fallback. Requires one-time metadata import
-# via 'gitlab-ctl registry-database import' before flipping to true.
+# via 'gitlab-ctl registry-database import' before flipping to true. A new,
+# empty registry needs no import, omnibus creates and migrates the database.
 gitlab_registry_database_enabled: false
 
 gitlab_kas_enable: false

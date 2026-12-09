@@ -4,7 +4,7 @@
 
 external_url '{{ gitlab_external_url }}'
 {% if gitlab_registry_external_url is defined %}
-registry_external_url = '{{ gitlab_registry_external_url }}'
+registry_external_url '{{ gitlab_registry_external_url }}'
 {% endif %}
 
 ### Email Settings
@@ -156,15 +156,15 @@ gitlab_rails['registry_enabled'] = {{ gitlab_registry_enabled | lower }}
 {% endif %}
 
 ### Registry
-registry_nginx['listen_addresses'] = {{ gitlab_registry_nginx_listen_addresses | to_json }}
+registry['nginx']['listen_addresses'] = {{ gitlab_registry_nginx_listen_addresses | to_json }}
 {% if gitlab_registry_storage is defined %}
 registry['storage'] = {{ gitlab_registry_storage }}
 {% endif %}
 {% if gitlab_registry_nginx_ssl_certificate is defined %}
-registry_nginx['ssl_certificate'] = '{{ gitlab_registry_nginx_ssl_certificate }}'
+registry['nginx']['ssl_certificate'] = '{{ gitlab_registry_nginx_ssl_certificate }}'
 {% endif %}
 {% if gitlab_registry_nginx_ssl_certificate_key is defined %}
-registry_nginx['ssl_certificate_key'] = '{{ gitlab_registry_nginx_ssl_certificate_key }}'
+registry['nginx']['ssl_certificate_key'] = '{{ gitlab_registry_nginx_ssl_certificate_key }}'
 {% endif %}
 {% if gitlab_registry_database_enabled | bool %}
 # Container Registry metadata database mode (workaround for v4.40.0 prefer-mode panic)

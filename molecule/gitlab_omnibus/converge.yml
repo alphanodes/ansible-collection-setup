@@ -68,6 +68,12 @@
     gitlab_pages_domain: pages.example.com
     gitlab_pages_nginx_ssl_certificate: /etc/gitlab/ssl/pages-wildcard.crt
     gitlab_pages_nginx_ssl_certificate_key: /etc/gitlab/ssl/pages-wildcard.key
+    # Registry with an own certificate, as without Let's Encrypt omnibus only
+    # runs it with an explicit url. verify.yml checks that it really runs.
+    gitlab_registry_external_url: https://gitlab-test.example.com:5050
+    gitlab_registry_nginx_ssl_certificate: /etc/gitlab/ssl/gitlab-test.example.com.crt
+    gitlab_registry_nginx_ssl_certificate_key: /etc/gitlab/ssl/gitlab-test.example.com.key
+    gitlab_registry_database_enabled: true
     # Both crawler blocks share one omnibus setting, verify.yml checks that
     # nginx gets all of them
     gitlab_nginx_blocked_networks:

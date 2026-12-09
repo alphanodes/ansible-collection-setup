@@ -59,6 +59,68 @@
           - "'listen [::]:443 ssl' in pages_nginx_conf.content | b64decode"
         fail_msg: the pages vhost of the bundled nginx does not listen on IPv6
 
+    # With '=' the url only became a local ruby variable, which omnibus
+    # ignores: no registry ran, but GitLab still called it.
+    - name: Assert the registry url is a setting and the nginx keys are current
+      ansible.builtin.assert:
+        that:
+          - "\"registry_external_url 'https://gitlab-test.example.com:5050'\" in gitlab_rb_content"
+          - "'registry_nginx[' not in gitlab_rb_content"
+        fail_msg: the registry is not configured as omnibus expects it
+
+    - name: Check the registry service runs
+      ansible.builtin.command: gitlab-ctl status registry
+      register: registry_status
+      changed_when: false
+      failed_when: not registry_status.stdout.startswith('run:')
+
+    - name: Read the generated GitLab rails configuration
+      ansible.builtin.slurp:
+        src: /var/opt/gitlab/gitlab-rails/etc/gitlab.yml
+      register: rails_gitlab_yml
+
+    - name: Assert GitLab knows where the registry runs
+      ansible.builtin.assert:
+        that:
+          - "'api_url: http://127.0.0.1:5000' in rails_gitlab_yml.content | b64decode"
+          - "'port: 5050' in rails_gitlab_yml.content | b64decode"
+        fail_msg: the registry address is missing in gitlab.yml
+
+    - name: Read the generated registry nginx configuration
+      ansible.builtin.slurp:
+        src: /var/opt/gitlab/nginx/conf/service_conf/gitlab-registry.conf
+      register: registry_nginx_conf
+
+    - name: Assert the registry vhost uses the own certificate on both stacks
+      ansible.builtin.assert:
+        that:
+          - "'ssl_certificate /etc/gitlab/ssl/gitlab-test.example.com.crt;' in registry_nginx_conf.content | b64decode"
+          - "'listen *:5050 ssl;' in registry_nginx_conf.content | b64decode"
+          - "'listen [::]:5050 ssl;' in registry_nginx_conf.content | b64decode"
+        fail_msg: "{{ registry_nginx_conf.content | b64decode }}"
+
+    - name: Read the generated registry configuration
+      ansible.builtin.slurp:
+        src: /var/opt/gitlab/registry/config.yml
+      register: registry_config
+
+    - name: Assert the registry keeps its metadata in the database
+      ansible.builtin.assert:
+        that:
+          - "'database: {\"enabled\":true' in registry_config.content | b64decode"
+        fail_msg: the registry does not use the metadata database
+
+    # 401 means the registry itself answered and asks GitLab for a token
+    - name: Check the registry answers through the bundled nginx
+      ansible.builtin.uri:
+        url: https://127.0.0.1:5050/v2/
+        validate_certs: false
+        status_code: 401
+      register: registry_api
+      until: registry_api.status == 401
+      retries: 12
+      delay: 5
+
     - name: Read the generated GitLab nginx configuration
       ansible.builtin.slurp:
         src: /var/opt/gitlab/nginx/conf/service_conf/gitlab-rails.conf
