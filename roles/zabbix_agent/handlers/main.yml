@@ -2,7 +2,15 @@
 # Handler to handle common notifications. Handlers are called by other plays.
 # See http://docs.ansible.com/playbooks_intro.html for more information about handlers.
 
-- name: Restart zabbix-agent
+# A broken configuration or plugin stops the agent at the restart: validate
+# first, so a failure keeps the running agent and stops the play instead
+- name: Validate zabbix-agent configuration
+  ansible.builtin.command: zabbix_agent2 -T
+  changed_when: false
+  listen: Restart zabbix-agent
+
+- name: Restart zabbix-agent service
   ansible.builtin.systemd_service:
     name: zabbix-agent2
     state: restarted
+  listen: Restart zabbix-agent

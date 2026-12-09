@@ -42,3 +42,7 @@ The router starts one process per loaded model. Their memory adds up on the GPU,
 ## Model processes without API key
 
 The router starts one `llama-server` per loaded model on a random port of `127.0.0.1` and strips the API key from it (upstream behaviour). Clients outside the host only reach the router through nginx, but every local process can use a model process without a key. Run the role on hosts where all local services are trusted.
+
+## Zabbix
+
+`files/zabbix/template_app_llama_cpp_http.yaml` checks the server from the Zabbix server through nginx, like a client: all models loaded, embeddings neither empty nor different between a single and a batch request. Add a key for the Zabbix server to `llama_cpp_api_keys` and its address to `llama_cpp_allowed_sources`, then set the macros described in the template on the host, the key as secret macro. For GPU values use `zabbix_agent_with_nvidia_gpu` of the zabbix_agent role.

@@ -11,3 +11,7 @@ zabbix_agent_userparameter_all_groups:
   - php
   - redmine
   - systemd
+
+# Multiarch library directory of Debian and Ubuntu (x86_64-linux-gnu,
+# aarch64-linux-gnu), where the NVIDIA driver installs NVML
+zabbix_agent_nvml_dir: "/usr/lib/{{ ansible_facts.architecture }}-linux-gnu"

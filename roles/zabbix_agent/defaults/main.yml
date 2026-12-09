@@ -131,6 +131,15 @@ zabbix_agent_ssh_trusted_user_ca_keys: none
 # sudo-rs (default on Ubuntu 26.04) does not support: there the role skips
 # them with a warning (use the classic sudo, e.g. common_remove_sudo_rs).
 zabbix_agent_with_smart: false
+
+# Install the NVIDIA GPU plugin of zabbix-agent2 (template "Nvidia by Zabbix
+# agent 2"), for hosts with an NVIDIA GPU and its driver. The plugin reads
+# the GPUs through NVML (libnvidia-ml) of the installed driver. Without NVML
+# the agent does not start with the plugin: the role installs it only when
+# the library exists, links libnvidia-ml.so to it and validates the agent
+# with the plugin before the restart. Set to false before removing the
+# driver, this purges the plugin and removes the link.
+zabbix_agent_with_nvidia_gpu: false
 # Device globs for smartctl -a <device> -j
 zabbix_agent_smart_devices:
   - '/dev/nvme[0-9]'

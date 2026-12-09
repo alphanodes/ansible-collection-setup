@@ -1,0 +1,33 @@
+---
+# Shared by converge and verify, which runs the role once more
+
+# Zabbix configuration for testing
+zabbix_server_vhost: "zabbix.example.com"
+
+# Disable API tasks for testing (no Zabbix server available)
+zabbix_agent_server_api: false
+
+# The collection ships empty journal pattern lists, test with a minimal set
+zabbix_agent_journalctl_keywords:
+  - error
+  - failed
+  - warning
+  - Connection refused
+zabbix_agent_journalctl_ignore_all:
+  - RoutingError
+  - 'SASL (LOGIN|PLAIN|CRAM-MD5|DIGEST-MD5) authentication failed'
+  - 'status=deferred'
+zabbix_agent_redmine_log_ignore_all:
+  - RoutingError
+# A Redmine host, so the Redmine UserParameters and pattern files exist
+redmine_instances:
+  molecule: {}
+zabbix_agent_systemd_failed_ignore:
+  - 'sentinel-agent-task-.*\.service'
+# Sudo rules for the SMART plugin of zabbix-agent2
+zabbix_agent_with_smart: true
+# No GPU in the container: the role has to skip the NVIDIA plugin, which
+# would stop the agent from starting without NVML
+zabbix_agent_with_nvidia_gpu: true
+# fail2ban installs its own UserParameter file with monitoring
+zabbix_monitoring: true

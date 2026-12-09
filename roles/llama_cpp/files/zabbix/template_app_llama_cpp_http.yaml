@@ -1,0 +1,337 @@
+---
+zabbix_export:
+  version: '7.4'
+  template_groups:
+    - uuid: a571c0d144b14fd4a87a9d9b2aa9fcd6
+      name: Templates/Applications
+  templates:
+    - uuid: e741aa6c969d412d9fa2aa1a9873ace3
+      template: 'llama.cpp by HTTP'
+      name: 'llama.cpp by HTTP'
+      description: |
+        Checks a llama.cpp server the way its clients use it: through nginx
+        with an API key. A script item on the Zabbix server (or proxy) lists
+        the models and, with an embedding model set, embeds three short texts
+        alone and in one batch.
+
+        Alerts when a model of {$LLAMA_CPP.MODELS} is not loaded, when an
+        embedding is empty (all zeros) or differs between a single and a batch
+        request, and when related texts are not closer than an unrelated one.
+        These failures return no error: the search of the clients just gets
+        worse. A llama.cpp model without kv-unified, for example, computes
+        batches wrong without any message.
+
+        Set on the host: {$LLAMA_CPP.API_KEY} (secret), {$LLAMA_CPP.MODELS} and
+        for the embedding check {$LLAMA_CPP.EMBEDDING.MODEL}, with
+        {$LLAMA_CPP.EMBEDDING.PREFIX} for models that expect a document prefix
+        (without it, related and unrelated texts end up close together).
+        The Zabbix server needs access to the server (firewall, nginx).
+      vendor:
+        name: AlphaNodes
+        version: 7.4-__DATE__
+      groups:
+        - name: Templates/Applications
+      items:
+        - uuid: a2ac7ecac5734057ac919e841f132daa
+          name: 'llama.cpp: Check'
+          type: SCRIPT
+          key: llama_cpp.check
+          delay: 10m
+          history: '0'
+          value_type: TEXT
+          params: |
+            var params = JSON.parse(value);
+            var base = (params.url || 'https://' + params.host).replace(/\/+$/, '');
+
+            function request(path, body) {
+                var req = new HttpRequest();
+                req.addHeader('Authorization: Bearer ' + params.api_key);
+                var response;
+                if (body) {
+                    req.addHeader('Content-Type: application/json');
+                    response = req.post(base + path, JSON.stringify(body));
+                }
+                else {
+                    response = req.get(base + path);
+                }
+                if (req.getStatus() !== 200) {
+                    throw 'HTTP ' + req.getStatus() + ' for ' + path;
+                }
+                return JSON.parse(response);
+            }
+
+            function norm(vector) {
+                var sum = 0;
+                for (var i = 0; i < vector.length; i++) {
+                    sum += vector[i] * vector[i];
+                }
+                return Math.sqrt(sum);
+            }
+
+            function cosine(a, b) {
+                var divisor = norm(a) * norm(b);
+                if (divisor === 0 || a.length !== b.length) {
+                    return 0;
+                }
+                var dot = 0;
+                for (var i = 0; i < a.length; i++) {
+                    dot += a[i] * b[i];
+                }
+                return dot / divisor;
+            }
+
+            var result = {error: ''};
+            try {
+                // Without the router there is no status: a listed model is loaded
+                var loaded = {};
+                request('/v1/models').data.forEach(function (model) {
+                    if (!model.status || model.status.value === 'loaded') {
+                        loaded[model.id] = true;
+                    }
+                });
+                result.models_missing = params.models.split(',').map(function (name) {
+                    return name.trim();
+                }).filter(function (name) {
+                    return name.length > 0 && !loaded[name];
+                }).join(', ');
+
+                if (params.embedding_model) {
+                    var texts = [
+                        'A building permit application for a family home was submitted.',
+                        'The building permit for the house has been granted.',
+                        'The server needs a new graphics driver.'
+                    ].map(function (text) {
+                        return params.embedding_prefix + text;
+                    });
+                    var single = request('/v1/embeddings', {model: params.embedding_model, input: texts[0]}).data[0].embedding;
+                    var batch = request('/v1/embeddings', {model: params.embedding_model, input: texts}).data.sort(function (a, b) {
+                        return a.index - b.index;
+                    }).map(function (entry) {
+                        return entry.embedding;
+                    });
+                    result.embedding_dimension = single.length;
+                    result.embedding_norm = Math.min(norm(single), norm(batch[0]), norm(batch[1]), norm(batch[2]));
+                    result.embedding_batch_cosine = cosine(single, batch[0]);
+                    result.embedding_related_cosine = cosine(batch[0], batch[1]);
+                    result.embedding_unrelated_cosine = cosine(batch[0], batch[2]);
+                }
+            }
+            catch (error) {
+                result = {error: String(error)};
+            }
+            return JSON.stringify(result);
+          parameters:
+            - name: url
+              value: '{$LLAMA_CPP.URL}'
+            - name: host
+              value: '{HOST.DNS}'
+            - name: api_key
+              value: '{$LLAMA_CPP.API_KEY}'
+            - name: models
+              value: '{$LLAMA_CPP.MODELS}'
+            - name: embedding_model
+              value: '{$LLAMA_CPP.EMBEDDING.MODEL}'
+            - name: embedding_prefix
+              value: '{$LLAMA_CPP.EMBEDDING.PREFIX}'
+          timeout: 30s
+          description: 'Raw JSON of the check, master item of the values below. No triggers here: without history Zabbix cannot evaluate trigger functions on it.'
+          tags:
+            - tag: component
+              value: health
+        - uuid: 771b8176fa0f42c78637d111a81c6a8c
+          name: 'llama.cpp: Check error'
+          type: DEPENDENT
+          key: llama_cpp.error
+          history: 14d
+          value_type: TEXT
+          description: 'Why the check failed (HTTP status, connection error), empty if it passed. Gets a value on every check.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.error
+              error_handler: CUSTOM_VALUE
+              error_handler_params: 'no result from the check'
+          master_item:
+            key: llama_cpp.check
+          tags:
+            - tag: component
+              value: health
+          triggers:
+            - uuid: e12e5a2428d7407a9bf3ecc203347699
+              expression: 'length(last(/llama.cpp by HTTP/llama_cpp.error))>0'
+              name: 'llama.cpp: Check failed'
+              event_name: 'llama.cpp: Check failed ({ITEM.LASTVALUE})'
+              priority: HIGH
+              description: 'The server does not answer the check with the API key of the Zabbix server: llama.cpp or nginx is down, the key is wrong or the firewall blocks the Zabbix server.'
+              tags:
+                - tag: scope
+                  value: availability
+            - uuid: 7513d908d2ac4e64a09305faabcad14a
+              expression: 'nodata(/llama.cpp by HTTP/llama_cpp.error,{$LLAMA_CPP.NODATA})=1'
+              name: 'llama.cpp: No check data for {$LLAMA_CPP.NODATA}'
+              priority: WARNING
+              description: 'The script item returns no data, for example because it runs into its timeout. See the error of the item "llama.cpp: Check".'
+              tags:
+                - tag: scope
+                  value: availability
+        - uuid: 7a97e3ce2e314cd8be7ca20f09ee04a5
+          name: 'llama.cpp: Models not loaded'
+          type: DEPENDENT
+          key: llama_cpp.models.missing
+          history: 14d
+          value_type: TEXT
+          description: 'Models of {$LLAMA_CPP.MODELS} the server does not list as loaded, empty if all are loaded.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.models_missing
+              error_handler: DISCARD_VALUE
+          master_item:
+            key: llama_cpp.check
+          tags:
+            - tag: component
+              value: models
+          triggers:
+            - uuid: fc83115e8bd24911a5c9fe310dabc1b5
+              expression: 'length(last(/llama.cpp by HTTP/llama_cpp.models.missing))>0'
+              name: 'llama.cpp: Models not loaded'
+              event_name: 'llama.cpp: Models not loaded ({ITEM.LASTVALUE})'
+              priority: HIGH
+              description: 'The router lists these models as not loaded or does not list them at all. Loading failed, for example for lack of GPU memory: see journalctl -u llama-cpp.'
+              tags:
+                - tag: scope
+                  value: availability
+        - uuid: 68f2c3e1fcb944f487100d7c46e1301d
+          name: 'llama.cpp: Embedding dimension'
+          type: DEPENDENT
+          key: llama_cpp.embedding.dimension
+          history: 14d
+          trends: '0'
+          description: 'Dimension of the vectors of {$LLAMA_CPP.EMBEDDING.MODEL}.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.embedding_dimension
+              error_handler: DISCARD_VALUE
+          master_item:
+            key: llama_cpp.check
+          tags:
+            - tag: component
+              value: embeddings
+        - uuid: 865c52bcd7384be5b5942ae5b1d40e8a
+          name: 'llama.cpp: Embedding norm'
+          type: DEPENDENT
+          key: llama_cpp.embedding.norm
+          history: 14d
+          value_type: FLOAT
+          description: 'Smallest length of the test vectors, 1 for normalized embeddings and 0 for a vector of zeros.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.embedding_norm
+              error_handler: DISCARD_VALUE
+          master_item:
+            key: llama_cpp.check
+          tags:
+            - tag: component
+              value: embeddings
+          triggers:
+            - uuid: e11b7967c48149bb8a714216c605a5ce
+              expression: 'last(/llama.cpp by HTTP/llama_cpp.embedding.norm)<0.5'
+              name: 'llama.cpp: Empty embeddings from {$LLAMA_CPP.EMBEDDING.MODEL}'
+              priority: HIGH
+              description: 'The embedding model returns vectors of (almost) zeros, the semantic search of the clients finds nothing useful. Known llama.cpp failure of some models, which lasts until the service restarts.'
+              tags:
+                - tag: scope
+                  value: notice
+        - uuid: 771b73a6d0914d59b8c41c121057390d
+          name: 'llama.cpp: Embedding cosine single to batch'
+          type: DEPENDENT
+          key: llama_cpp.embedding.batch_cosine
+          history: 14d
+          value_type: FLOAT
+          description: 'Cosine similarity of the same text embedded alone and as part of a batch, 1 when the server computes both alike.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.embedding_batch_cosine
+              error_handler: DISCARD_VALUE
+          master_item:
+            key: llama_cpp.check
+          tags:
+            - tag: component
+              value: embeddings
+          triggers:
+            - uuid: c2fafc879bb04e1bac3488c65675b589
+              expression: 'last(/llama.cpp by HTTP/llama_cpp.embedding.batch_cosine)<{$LLAMA_CPP.EMBEDDING.BATCH.MIN}'
+              name: 'llama.cpp: Embeddings differ between single and batch requests'
+              event_name: 'llama.cpp: Embeddings differ between single and batch requests (cosine {ITEM.LASTVALUE})'
+              priority: HIGH
+              description: 'The same text gets a different vector in a batch. The index and the search queries of the clients no longer match. Check the model settings (kv-unified) after an update of llama.cpp.'
+              tags:
+                - tag: scope
+                  value: notice
+        - uuid: e015c1cb08aa442584811a87fb7c35fa
+          name: 'llama.cpp: Embedding cosine of related texts'
+          type: DEPENDENT
+          key: llama_cpp.embedding.related_cosine
+          history: 14d
+          value_type: FLOAT
+          description: 'Cosine similarity of two texts about a building permit.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.embedding_related_cosine
+              error_handler: DISCARD_VALUE
+          master_item:
+            key: llama_cpp.check
+          tags:
+            - tag: component
+              value: embeddings
+        - uuid: 3963ac20768c45318d667d1d9e344eac
+          name: 'llama.cpp: Embedding cosine of unrelated texts'
+          type: DEPENDENT
+          key: llama_cpp.embedding.unrelated_cosine
+          history: 14d
+          value_type: FLOAT
+          description: 'Cosine similarity of a text about a building permit and one about a graphics driver.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.embedding_unrelated_cosine
+              error_handler: DISCARD_VALUE
+          master_item:
+            key: llama_cpp.check
+          tags:
+            - tag: component
+              value: embeddings
+      macros:
+        - macro: '{$LLAMA_CPP.API_KEY}'
+          type: SECRET_TEXT
+          description: 'API key of the Zabbix server for llama.cpp'
+        - macro: '{$LLAMA_CPP.EMBEDDING.BATCH.MIN}'
+          value: '0.99'
+          description: 'Lowest cosine of a text alone and in a batch. GPUs reach about 0.9998, a broken batch about 0.8.'
+        - macro: '{$LLAMA_CPP.EMBEDDING.MARGIN.MIN}'
+          value: '0.2'
+          description: 'How much closer the related texts have to be than the unrelated ones (difference of the cosines)'
+        - macro: '{$LLAMA_CPP.EMBEDDING.MODEL}'
+          description: 'Embedding model to check, empty to skip the embedding check'
+        - macro: '{$LLAMA_CPP.EMBEDDING.PREFIX}'
+          description: 'Prefix the embedding model expects before documents, e.g. "passage: "'
+        - macro: '{$LLAMA_CPP.MODELS}'
+          description: 'Comma separated models that have to be loaded'
+        - macro: '{$LLAMA_CPP.NODATA}'
+          value: 30m
+          description: 'Time without check data until the trigger fires'
+        - macro: '{$LLAMA_CPP.URL}'
+          description: 'Base URL of llama.cpp (without /v1), empty for https://{HOST.DNS}'
+  triggers:
+    - uuid: e6628ae805c04eb2a51e7fe2520ae8d3
+      expression: 'last(/llama.cpp by HTTP/llama_cpp.embedding.related_cosine)-last(/llama.cpp by HTTP/llama_cpp.embedding.unrelated_cosine)<{$LLAMA_CPP.EMBEDDING.MARGIN.MIN}'
+      name: 'llama.cpp: Embeddings do not separate related texts'
+      priority: AVERAGE
+      description: 'Related texts are hardly closer than an unrelated one, the semantic search of the clients ranks badly. Either {$LLAMA_CPP.EMBEDDING.PREFIX} does not match the model or the model computes wrong.'
+      tags:
+        - tag: scope
+          value: notice

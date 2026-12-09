@@ -112,7 +112,14 @@
     host_name: "{{ zabbix_agent_hostname }}"
     macro_name: "{{ item.macro_key }}"
     macro_value: "{{ item.macro_value }}"
+    # secret for values like API keys, Zabbix does not show them in the frontend.
+    # The API does not return them either, so a secret macro is rewritten and
+    # reported as changed on every run.
+    macro_type: "{{ item.macro_type | default('text') }}"
   loop: "{{ zabbix_macros | default([]) }}"
+  loop_control:
+    label: "{{ item.macro_key }}"
+  no_log: "{{ item.macro_type | default('text') == 'secret' }}"
   when:
     - zabbix_api_create_hosts | bool
     - zabbix_macros is defined

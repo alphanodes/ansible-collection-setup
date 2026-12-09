@@ -34,8 +34,10 @@ zabbix_export:
           filter:
             evaltype: AND
             conditions:
+              # nvidia-persistenced is disabled on purpose: a udev rule of the
+              # driver starts it as soon as the GPU appears
               - macro: '{#UNIT.NAME}'
-                value: (cloud-init|cloud-init-main|e2scrub_reap|grub-common|grub2-common|grub-initrd-fallback|hc-net-scan|hv-fcopy-daemon|secureboot-db|unbound-resolvconf)
+                value: (cloud-init|cloud-init-main|e2scrub_reap|grub-common|grub2-common|grub-initrd-fallback|hc-net-scan|hv-fcopy-daemon|nvidia-persistenced|secureboot-db|unbound-resolvconf)
                 operator: NOT_MATCHES_REGEX
               # Template instances (getty@tty1) come and go with their trigger.
               # A value starting with @ names a global regular expression.

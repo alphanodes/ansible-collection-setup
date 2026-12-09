@@ -17,6 +17,12 @@
       register: zabbix_service
       failed_when: zabbix_service.status.ActiveState != "active"
 
+    - name: Check the NVIDIA GPU plugin is not installed without NVML
+      ansible.builtin.command: dpkg -s zabbix-agent2-plugin-nvidia-gpu
+      register: zabbix_nvidia_plugin
+      changed_when: false
+      failed_when: zabbix_nvidia_plugin.rc == 0
+
     - name: Check zabbix configuration file exists
       ansible.builtin.stat:
         path: /etc/zabbix/zabbix_agent2.conf
@@ -731,3 +737,83 @@
           zabbix can run a forbidden command as root:
           {{ zabbix_forbidden_sudo.results | selectattr('rc', 'equalto', 0) | map(attribute='item') | list }}
         success_msg: "zabbix sudo rights are limited to the linux_check.sh commands"
+
+# An empty file as NVML makes the role install the NVIDIA GPU plugin, which
+# then cannot load it: the role has to take the plugin out again and keep the
+# running agent, instead of stopping it with the restart
+- name: Verify the NVIDIA GPU plugin cannot stop the agent
+  hosts: all
+  become: true
+  vars_files:
+    - vars/main.yml
+  vars:
+    zabbix_nvml_dir: "/usr/lib/{{ ansible_facts.architecture }}-linux-gnu"
+
+  tasks:
+    - name: Read the main PID of the running agent
+      ansible.builtin.command: systemctl show -P MainPID zabbix-agent2
+      register: zabbix_pid_before
+      changed_when: false
+
+    - name: Fake the NVML library of a driver
+      ansible.builtin.copy:
+        content: ''
+        dest: '{{ zabbix_nvml_dir }}/libnvidia-ml.so.1'
+        mode: '0644'
+
+    - name: Run the role with an unusable NVML
+      block:
+        - name: Include the zabbix_agent role
+          ansible.builtin.include_role:
+            name: alphanodes.setup.zabbix_agent
+
+        - name: Mark that the role did not stop
+          ansible.builtin.set_fact:
+            zabbix_nvidia_rescued: false
+      rescue:
+        - name: Mark that the role stopped
+          ansible.builtin.set_fact:
+            zabbix_nvidia_rescued: true
+
+    - name: Check the role stopped because of the plugin
+      ansible.builtin.assert:
+        that:
+          - zabbix_nvidia_rescued
+          - ansible_failed_result.msg is search('does not start with the NVIDIA GPU plugin')
+        fail_msg: 'the role installed the NVIDIA GPU plugin without stopping: {{ ansible_failed_result | default({}) }}'
+
+    - name: Check the plugin is removed again
+      ansible.builtin.command: dpkg -s zabbix-agent2-plugin-nvidia-gpu
+      register: zabbix_nvidia_plugin_after
+      changed_when: false
+      failed_when: zabbix_nvidia_plugin_after.rc == 0
+
+    - name: Check nvidia.conf is removed with the plugin
+      ansible.builtin.stat:
+        path: /etc/zabbix/zabbix_agent2.d/plugins.d/nvidia.conf
+      register: zabbix_nvidia_conf
+      failed_when: zabbix_nvidia_conf.stat.exists
+
+    - name: Read the main PID of the agent after the role
+      ansible.builtin.command: systemctl show -P MainPID zabbix-agent2
+      register: zabbix_pid_after
+      changed_when: false
+
+    - name: Check the agent was not restarted
+      ansible.builtin.assert:
+        that:
+          - zabbix_pid_before.stdout | int > 0
+          - zabbix_pid_after.stdout == zabbix_pid_before.stdout
+        fail_msg: 'zabbix-agent2 was restarted or stopped ({{ zabbix_pid_before.stdout }} -> {{ zabbix_pid_after.stdout }})'
+
+    - name: Check the agent still validates its configuration
+      ansible.builtin.command: zabbix_agent2 -T
+      changed_when: false
+
+    - name: Remove the faked NVML and the link of the role
+      ansible.builtin.file:
+        path: '{{ zabbix_nvml_dir }}/{{ item }}'
+        state: absent
+      loop:
+        - libnvidia-ml.so.1
+        - libnvidia-ml.so

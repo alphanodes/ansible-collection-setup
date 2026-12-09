@@ -38,6 +38,88 @@
     name: smartmontools
   when: zabbix_agent_with_smart
 
+- name: Look for the NVML library of the NVIDIA driver
+  ansible.builtin.stat:
+    path: '{{ zabbix_agent_nvml_dir }}/libnvidia-ml.so.1'
+  register: zabbix_agent_nvml
+  when: zabbix_agent_with_nvidia_gpu
+
+# zabbix-agent2 does not start at all with the NVIDIA plugin but without NVML.
+# On a new host this role runs before the driver, the next run adds the plugin.
+- name: Set whether the NVIDIA GPU plugin can be used
+  ansible.builtin.set_fact:
+    zabbix_agent_nvidia_gpu: '{{ zabbix_agent_with_nvidia_gpu and zabbix_agent_nvml.stat.exists | default(false) }}'
+
+- name: Warn that the NVIDIA GPU plugin waits for the driver
+  ansible.builtin.debug:
+    msg: 'libnvidia-ml.so.1 of the NVIDIA driver is missing, the NVIDIA GPU plugin is installed with the next run after the driver'
+  when: zabbix_agent_with_nvidia_gpu and not zabbix_agent_nvidia_gpu
+
+# The plugin loads libnvidia-ml.so, which only the .run installer of NVIDIA
+# creates: the driver packages ship libnvidia-ml.so.1 only
+- name: Link libnvidia-ml.so for the NVIDIA GPU plugin
+  ansible.builtin.file:
+    src: libnvidia-ml.so.1
+    dest: '{{ zabbix_agent_nvml_dir }}/libnvidia-ml.so'
+    state: link
+  register: zabbix_agent_nvml_link
+  when: zabbix_agent_nvidia_gpu
+
+- name: Read the libnvidia-ml.so link of this role
+  ansible.builtin.stat:
+    path: '{{ zabbix_agent_nvml_dir }}/libnvidia-ml.so'
+    follow: false
+  register: zabbix_agent_nvml_old_link
+  when: not zabbix_agent_nvidia_gpu
+
+# Only the link of this role, one to the versioned library comes from elsewhere
+- name: Remove the libnvidia-ml.so link of this role
+  ansible.builtin.file:
+    path: '{{ zabbix_agent_nvml_dir }}/libnvidia-ml.so'
+    state: absent
+  register: zabbix_agent_nvml_unlink
+  when:
+    - not zabbix_agent_nvidia_gpu
+    - zabbix_agent_nvml_old_link.stat.lnk_target | default('') == 'libnvidia-ml.so.1'
+
+- name: Update the library cache for libnvidia-ml.so # noqa: no-handler
+  ansible.builtin.command: ldconfig
+  changed_when: false
+  when: zabbix_agent_nvml_link is changed or zabbix_agent_nvml_unlink is changed
+
+# purge: a removed package leaves nvidia.conf behind, which points the agent
+# to the deleted plugin, so it does not start any more. A plugin that cannot
+# start stops the whole agent, so check it before the restart and take it
+# out again on failure.
+- name: Manage the NVIDIA GPU plugin
+  block:
+    - name: Manage the NVIDIA GPU plugin package
+      ansible.builtin.apt:
+        name: zabbix-agent2-plugin-nvidia-gpu
+        state: "{{ 'present' if zabbix_agent_nvidia_gpu else 'absent' }}"
+        purge: true
+      register: zabbix_agent_nvidia_plugin
+      notify: Restart zabbix-agent
+
+    - name: Validate the agent configuration with the NVIDIA GPU plugin # noqa: no-handler
+      ansible.builtin.command: zabbix_agent2 -T
+      changed_when: false
+      when: zabbix_agent_nvidia_gpu and zabbix_agent_nvidia_plugin is changed
+
+  rescue:
+    - name: Remove the NVIDIA GPU plugin the agent cannot start with
+      ansible.builtin.apt:
+        name: zabbix-agent2-plugin-nvidia-gpu
+        state: absent
+        purge: true
+
+    - name: Stop because of the NVIDIA GPU plugin
+      ansible.builtin.fail:
+        msg: >-
+          zabbix-agent2 does not start with the NVIDIA GPU plugin, the plugin
+          is removed again and the running agent stays untouched:
+          {{ ansible_failed_result.stderr | default(ansible_failed_result.msg | default(''), true) }}
+
 - name: Install binary, if provided
   when: zabbix_agent_binary | length > 0
   block:
