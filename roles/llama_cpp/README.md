@@ -35,6 +35,10 @@ Available variables can be found in [defaults/main.yml](defaults/main.yml)
 
 A model without `url` (e.g. a GGUF converted by hand) has to be copied to `llama_cpp_models_dir` before the rollout. The role only checks its sha256 and stops with a hint if the file is missing or differs.
 
+## Embedding models
+
+Set `kv-unified: true` for an embedding model with `parallel` above 1. Without it, concurrent and batched requests can get other vectors than a single request of the same text, without any error: the index and the search queries of the clients then no longer match. The Zabbix template below detects this, so watch it after every update of `llama_cpp_version`.
+
 ## GPU memory
 
 The router starts one process per loaded model. Their memory adds up on the GPU, so set `ctx-size` per model and load rarely used models on demand (`load-on-startup: false`, `sleep-idle-seconds`). Clients see a short gap while the service restarts after a change of models, presets, keys or the release.
