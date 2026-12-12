@@ -1,0 +1,32 @@
+---
+
+- name: Run the checks of the role for {{ llama_cpp_test_case.name }}
+  block:
+    - name: Include the checks of the role
+      ansible.builtin.include_tasks: '{{ playbook_dir }}/../../roles/llama_cpp/tasks/validate.yml'
+      vars:
+        llama_cpp_models: '{{ llama_cpp_test_case.models }}'
+        llama_cpp_variant: cpu
+        llama_cpp_keep_releases: 2
+        llama_cpp_api_keys:
+          - name: molecule
+            key: test-key-not-secret
+
+    - name: Mark that the checks passed
+      ansible.builtin.set_fact:
+        llama_cpp_test_failed_at: ''
+  rescue:
+    - name: Mark the condition the checks failed at
+      ansible.builtin.set_fact:
+        llama_cpp_test_failed_at: "{{ ansible_failed_result.assertion | default('no assertion') }}"
+
+- name: Verify the checks decide as expected for {{ llama_cpp_test_case.name }}
+  ansible.builtin.assert:
+    that:
+      - >-
+        (llama_cpp_test_failed_at == '') if llama_cpp_test_case.fails_at is undefined
+        else (llama_cpp_test_case.fails_at in llama_cpp_test_failed_at)
+    fail_msg: >-
+      {{ llama_cpp_test_case.name }}: expected
+      {{ 'to pass' if llama_cpp_test_case.fails_at is undefined else 'to fail at ' ~ llama_cpp_test_case.fails_at }},
+      failed at: {{ llama_cpp_test_failed_at or 'nothing' }}

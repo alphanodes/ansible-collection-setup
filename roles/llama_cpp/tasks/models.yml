@@ -33,7 +33,10 @@
       - item.stat.exists
       - item.stat.checksum == item.item.sha256 | lower
     fail_msg: >-
-      llama.cpp needs {{ llama_cpp_models_dir }}/{{ item.item.file }}
+      {{ (llama_cpp_models | selectattr('file', 'equalto', item.item.file) | map(attribute='name') | list
+          + llama_cpp_models | selectattr('mmproj', 'defined') | selectattr('mmproj.file', 'equalto', item.item.file)
+            | map(attribute='name') | list) | join(', ') }}
+      needs {{ llama_cpp_models_dir }}/{{ item.item.file }}
       with sha256 {{ item.item.sha256 }}, copy it to the host first
       (found: {{ item.stat.checksum | default('no file') }})
   loop: '{{ llama_cpp_manual_models.results }}'

@@ -1,27 +1,7 @@
 ---
 
-- name: Check llama.cpp requirements
-  ansible.builtin.assert:
-    that:
-      - ansible_facts.architecture in ['x86_64', 'aarch64']
-      - llama_cpp_variant in ['cpu', 'cuda-12.8', 'cuda-13.5']
-      - llama_cpp_keep_releases | int >= 1
-      - llama_cpp_models | length > 0
-      - llama_cpp_models | selectattr('name', 'undefined') | list | length == 0
-      - llama_cpp_files | selectattr('file', 'undefined') | list | length == 0
-      - llama_cpp_files | selectattr('sha256', 'undefined') | list | length == 0
-      - llama_cpp_models | map(attribute='name') | unique | list | length == llama_cpp_models | length
-      - llama_cpp_files | selectattr('url', 'defined') | selectattr('url', 'falsy') | list | length == 0
-      - llama_cpp_api_keys | length > 0
-      # one key per line, a leading # would make it a comment
-      - >-
-        llama_cpp_api_keys | map(attribute='key') | map('string')
-        | select('match', '^[^#\\s]\\S*$') | list | length == llama_cpp_api_keys | length
-    fail_msg: >-
-      llama_cpp needs x86_64 or aarch64, a known variant, llama_cpp_keep_releases
-      of at least 1, at least one model with unique name, file and sha256, an
-      mmproj with file and sha256 (url not empty if set) and at least one API
-      key without whitespace or leading #
+- name: Include validation tasks
+  ansible.builtin.include_tasks: validate.yml
 
 - name: Include install tasks
   ansible.builtin.include_tasks: install.yml

@@ -17,6 +17,14 @@
         checksum: sha256:270cba1bd5109f42d03350f60406024560464db173c0e387d91f0426d3bd256d
         mode: '0600'
 
+    # A projector without url, copied by hand like the model above
+    - name: Copy a projector by hand
+      ansible.builtin.get_url:
+        url: https://huggingface.co/ggml-org-dev/stories260K/resolve/main/stories260K.gguf
+        dest: /srv/llama_cpp/models/stories-manual-mmproj.gguf
+        checksum: sha256:270cba1bd5109f42d03350f60406024560464db173c0e387d91f0426d3bd256d
+        mode: '0600'
+
     # No model uses it, the role removes it
     - name: Create an unused model file
       ansible.builtin.copy:

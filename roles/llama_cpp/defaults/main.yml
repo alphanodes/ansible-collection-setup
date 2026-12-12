@@ -51,10 +51,12 @@ llama_cpp_preset_defaults:
 # load-on-startup and stop-timeout).
 # With url the role downloads the file and checks sha256. Without url the
 # file has to be copied to llama_cpp_models_dir by hand, the role only
-# checks sha256. name, file and sha256 are required.
+# checks sha256. name, file and sha256 are required, file is a GGUF file name
+# without path. Models may share a file, then with the same sha256.
 # mmproj is the projector of a vision model with file, sha256 and optional
-# url, handled like the model file. Projectors of different models often
-# share a file name upstream (mmproj-F16.gguf), so give file a unique name.
+# url, handled like the model file; do not set mmproj in settings as well.
+# Projectors of different models often share a file name upstream
+# (mmproj-F16.gguf), so give file a unique name.
 # GGUF files in llama_cpp_models_dir that no model uses (as file, mmproj or
 # .gguf value in settings) are removed.
 # llama_cpp_models:

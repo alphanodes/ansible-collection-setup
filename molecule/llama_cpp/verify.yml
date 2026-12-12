@@ -165,33 +165,44 @@
         that:
           - "'stories-manual' in (llama_cpp_models_response.json.data | map(attribute='id') | list)"
 
-    - name: Read the projector
+    - name: Read the projectors
       ansible.builtin.stat:
-        path: /srv/llama_cpp/models/stories-mmproj.gguf
+        path: '/srv/llama_cpp/models/{{ item }}'
       register: llama_cpp_mmproj
+      loop:
+        - stories-mmproj.gguf
+        - stories-manual-mmproj.gguf
 
-    - name: Verify the projector is downloaded with the mode of a model
+    # The one copied by hand had mode 0600
+    - name: Verify downloaded and copied projectors have owner and mode of a model
       ansible.builtin.assert:
         that:
-          - llama_cpp_mmproj.stat.exists
-          - llama_cpp_mmproj.stat.gr_name == 'llama'
-          - llama_cpp_mmproj.stat.mode == '0640'
-        fail_msg: "{{ llama_cpp_mmproj.stat.gr_name | default('no file') }} {{ llama_cpp_mmproj.stat.mode | default('') }}"
+          - item.stat.exists
+          - item.stat.pw_name == 'root'
+          - item.stat.gr_name == 'llama'
+          - item.stat.mode == '0640'
+        fail_msg: "{{ item.item }}: {{ item.stat.pw_name | default('no file') }}:{{ item.stat.gr_name | default('') }} {{ item.stat.mode | default('') }}"
+      loop: '{{ llama_cpp_mmproj.results }}'
+      loop_control:
+        label: '{{ item.item }}'
 
     - name: Read the presets
       ansible.builtin.slurp:
         src: /srv/llama_cpp/models.ini
       register: llama_cpp_presets
 
-    - name: Verify the projector is set for its model only
+    - name: Verify each projector is set for its model only
       ansible.builtin.assert:
         that:
           - >-
-            (llama_cpp_presets.content | b64decode).split('[stories-manual]')[1]
-            is search('\nmmproj = /srv/llama_cpp/models/stories-mmproj.gguf\n')
+            llama_cpp_presets.content | b64decode
+            is search('\\[stories-manual\\]\nmodel = [^\n]+\nmmproj = /srv/llama_cpp/models/stories-manual-mmproj\\.gguf\n')
           - >-
-            (llama_cpp_presets.content | b64decode).split('[stories-manual]')[0]
-            is not search('mmproj')
+            llama_cpp_presets.content | b64decode
+            is search('\\[stories-vision\\]\nmodel = [^\n]+\nmmproj = /srv/llama_cpp/models/stories-mmproj\\.gguf\n')
+          - >-
+            llama_cpp_presets.content | b64decode
+            is not search('\\[stories\\]\nmodel = [^\n]+\nmmproj')
         fail_msg: "{{ llama_cpp_presets.content | b64decode }}"
 
     - name: Check the unused model file is removed
@@ -205,3 +216,54 @@
         path: /srv/llama_cpp/current/.complete
       register: llama_cpp_marker
       failed_when: not llama_cpp_marker.stat.exists
+
+# The checks of the role reject a broken configuration before anything changes
+# on the host. Each invalid case has to fail at its own condition, so a case
+# cannot pass because an unrelated check stops it.
+- name: Verify the role rejects invalid models
+  hosts: all
+  gather_facts: true
+  vars:
+    llama_cpp_test_sha_a: 270cba1bd5109f42d03350f60406024560464db173c0e387d91f0426d3bd256d
+    llama_cpp_test_sha_b: 418a6d8723067cd712235facbbc5cba6c8fbbd413fc1292d2aace5a027d5a42f
+    llama_cpp_test_cases:
+      - name: projector shared by two models
+        models:
+          - {name: a, file: a.gguf, sha256: '{{ llama_cpp_test_sha_a }}', mmproj: {file: p.gguf, sha256: '{{ llama_cpp_test_sha_b }}'}}
+          - {name: b, file: b.gguf, sha256: '{{ llama_cpp_test_sha_a | upper }}', mmproj: {file: p.gguf, sha256: '{{ llama_cpp_test_sha_b | upper }}'}}
+      - name: one file name with two sha256
+        fails_at: zip(
+        models:
+          - {name: a, file: a.gguf, sha256: '{{ llama_cpp_test_sha_a }}', mmproj: {file: p.gguf, sha256: '{{ llama_cpp_test_sha_a }}'}}
+          - {name: b, file: b.gguf, sha256: '{{ llama_cpp_test_sha_a }}', mmproj: {file: p.gguf, sha256: '{{ llama_cpp_test_sha_b }}'}}
+      - name: mmproj also in settings
+        fails_at: map(attribute='settings'
+        models:
+          - {name: a, file: a.gguf, sha256: '{{ llama_cpp_test_sha_a }}', mmproj: {file: p.gguf, sha256: '{{ llama_cpp_test_sha_b }}'}, settings: {mmproj: /srv/q.gguf}}
+      - name: mmproj as a string
+        fails_at: reject('mapping')
+        models:
+          - {name: a, file: a.gguf, sha256: '{{ llama_cpp_test_sha_a }}', mmproj: p.gguf}
+      - name: empty projector file
+        fails_at: map(attribute='file', default='')
+        models:
+          - {name: a, file: a.gguf, sha256: '{{ llama_cpp_test_sha_a }}', mmproj: {file: '', sha256: '{{ llama_cpp_test_sha_b }}'}}
+      - name: empty projector sha256
+        fails_at: map(attribute='sha256', default='')
+        models:
+          - {name: a, file: a.gguf, sha256: '{{ llama_cpp_test_sha_a }}', mmproj: {file: p.gguf, sha256: ''}}
+      - name: model file with a path
+        fails_at: map(attribute='file', default='')
+        models:
+          - {name: a, file: sub/a.gguf, sha256: '{{ llama_cpp_test_sha_a }}'}
+  tasks:
+    - name: Load the variables of the role
+      ansible.builtin.include_vars:
+        file: '{{ playbook_dir }}/../../roles/llama_cpp/vars/main.yml'
+
+    - name: Run the checks of the role per case
+      ansible.builtin.include_tasks: tasks/validate_case.yml
+      loop: '{{ llama_cpp_test_cases }}'
+      loop_control:
+        loop_var: llama_cpp_test_case
+        label: '{{ llama_cpp_test_case.name }}'
