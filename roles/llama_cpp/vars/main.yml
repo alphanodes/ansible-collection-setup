@@ -1,0 +1,7 @@
+---
+
+# Model files and projectors of vision models: both are downloaded with url
+# or checked after a copy by hand
+llama_cpp_files: >-
+  {{ llama_cpp_models
+     + (llama_cpp_models | selectattr('mmproj', 'defined') | map(attribute='mmproj') | list) }}

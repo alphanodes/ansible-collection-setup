@@ -165,6 +165,35 @@
         that:
           - "'stories-manual' in (llama_cpp_models_response.json.data | map(attribute='id') | list)"
 
+    - name: Read the projector
+      ansible.builtin.stat:
+        path: /srv/llama_cpp/models/stories-mmproj.gguf
+      register: llama_cpp_mmproj
+
+    - name: Verify the projector is downloaded with the mode of a model
+      ansible.builtin.assert:
+        that:
+          - llama_cpp_mmproj.stat.exists
+          - llama_cpp_mmproj.stat.gr_name == 'llama'
+          - llama_cpp_mmproj.stat.mode == '0640'
+        fail_msg: "{{ llama_cpp_mmproj.stat.gr_name | default('no file') }} {{ llama_cpp_mmproj.stat.mode | default('') }}"
+
+    - name: Read the presets
+      ansible.builtin.slurp:
+        src: /srv/llama_cpp/models.ini
+      register: llama_cpp_presets
+
+    - name: Verify the projector is set for its model only
+      ansible.builtin.assert:
+        that:
+          - >-
+            (llama_cpp_presets.content | b64decode).split('[stories-manual]')[1]
+            is search('\nmmproj = /srv/llama_cpp/models/stories-mmproj.gguf\n')
+          - >-
+            (llama_cpp_presets.content | b64decode).split('[stories-manual]')[0]
+            is not search('mmproj')
+        fail_msg: "{{ llama_cpp_presets.content | b64decode }}"
+
     - name: Check the unused model file is removed
       ansible.builtin.stat:
         path: /srv/llama_cpp/models/unused.gguf

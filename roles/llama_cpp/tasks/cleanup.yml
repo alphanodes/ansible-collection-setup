@@ -26,7 +26,7 @@
     patterns: '*.gguf'
   register: llama_cpp_model_files
 
-# Files of models and GGUF values of their settings (mmproj, draft model)
+# Files of models, their projectors and GGUF values of their settings (draft model)
 - name: Remove llama.cpp model files no model uses
   ansible.builtin.file:
     path: '{{ item.path }}'
@@ -37,7 +37,7 @@
   when: item.path | basename not in llama_cpp_used_files
   vars:
     llama_cpp_used_files: >-
-      {{ llama_cpp_models | map(attribute='file') | list
+      {{ llama_cpp_files | map(attribute='file') | list
          + (llama_cpp_models | map(attribute='settings', default={}) | map('dict2items') | flatten
             | map(attribute='value') | map('string') | select('match', '.*\.gguf$')
             | map('basename') | list) }}

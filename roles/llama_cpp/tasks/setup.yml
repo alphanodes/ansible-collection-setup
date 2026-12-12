@@ -8,10 +8,10 @@
       - llama_cpp_keep_releases | int >= 1
       - llama_cpp_models | length > 0
       - llama_cpp_models | selectattr('name', 'undefined') | list | length == 0
-      - llama_cpp_models | selectattr('file', 'undefined') | list | length == 0
-      - llama_cpp_models | selectattr('sha256', 'undefined') | list | length == 0
+      - llama_cpp_files | selectattr('file', 'undefined') | list | length == 0
+      - llama_cpp_files | selectattr('sha256', 'undefined') | list | length == 0
       - llama_cpp_models | map(attribute='name') | unique | list | length == llama_cpp_models | length
-      - llama_cpp_models | selectattr('url', 'defined') | selectattr('url', 'falsy') | list | length == 0
+      - llama_cpp_files | selectattr('url', 'defined') | selectattr('url', 'falsy') | list | length == 0
       - llama_cpp_api_keys | length > 0
       # one key per line, a leading # would make it a comment
       - >-
@@ -19,8 +19,9 @@
         | select('match', '^[^#\\s]\\S*$') | list | length == llama_cpp_api_keys | length
     fail_msg: >-
       llama_cpp needs x86_64 or aarch64, a known variant, llama_cpp_keep_releases
-      of at least 1, at least one model with unique name, file and sha256 (url
-      not empty if set) and at least one API key without whitespace or leading #
+      of at least 1, at least one model with unique name, file and sha256, an
+      mmproj with file and sha256 (url not empty if set) and at least one API
+      key without whitespace or leading #
 
 - name: Include install tasks
   ansible.builtin.include_tasks: install.yml

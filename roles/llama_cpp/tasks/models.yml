@@ -11,20 +11,20 @@
     owner: root
     group: '{{ llama_cpp_group }}'
     mode: '0640'
-  loop: "{{ llama_cpp_models | selectattr('url', 'defined') | list }}"
+  loop: "{{ llama_cpp_files | selectattr('url', 'defined') | list }}"
   loop_control:
-    label: '{{ item.name }}'
+    label: '{{ item.file }}'
   notify: Restart llama-cpp
 
-# Models without url are copied by hand, the role only verifies them
+# Files without url are copied by hand, the role only verifies them
 - name: Check manually copied llama.cpp models
   ansible.builtin.stat:
     path: '{{ llama_cpp_models_dir }}/{{ item.file }}'
     get_checksum: true
     checksum_algorithm: sha256
-  loop: "{{ llama_cpp_models | selectattr('url', 'undefined') | list }}"
+  loop: "{{ llama_cpp_files | selectattr('url', 'undefined') | list }}"
   loop_control:
-    label: '{{ item.name }}'
+    label: '{{ item.file }}'
   register: llama_cpp_manual_models
 
 - name: Verify manually copied llama.cpp models
@@ -33,12 +33,12 @@
       - item.stat.exists
       - item.stat.checksum == item.item.sha256 | lower
     fail_msg: >-
-      Model {{ item.item.name }} needs {{ llama_cpp_models_dir }}/{{ item.item.file }}
+      llama.cpp needs {{ llama_cpp_models_dir }}/{{ item.item.file }}
       with sha256 {{ item.item.sha256 }}, copy it to the host first
       (found: {{ item.stat.checksum | default('no file') }})
   loop: '{{ llama_cpp_manual_models.results }}'
   loop_control:
-    label: '{{ item.item.name }}'
+    label: '{{ item.item.file }}'
 
 # A copied file keeps the owner and mode of the copy
 - name: Set permissions of manually copied llama.cpp models
@@ -47,6 +47,6 @@
     owner: root
     group: '{{ llama_cpp_group }}'
     mode: '0640'
-  loop: "{{ llama_cpp_models | selectattr('url', 'undefined') | list }}"
+  loop: "{{ llama_cpp_files | selectattr('url', 'undefined') | list }}"
   loop_control:
-    label: '{{ item.name }}'
+    label: '{{ item.file }}'

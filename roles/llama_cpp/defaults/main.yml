@@ -52,8 +52,11 @@ llama_cpp_preset_defaults:
 # With url the role downloads the file and checks sha256. Without url the
 # file has to be copied to llama_cpp_models_dir by hand, the role only
 # checks sha256. name, file and sha256 are required.
-# GGUF files in llama_cpp_models_dir that no model uses (as file or as a
-# .gguf value in settings, e.g. mmproj) are removed.
+# mmproj is the projector of a vision model with file, sha256 and optional
+# url, handled like the model file. Projectors of different models often
+# share a file name upstream (mmproj-F16.gguf), so give file a unique name.
+# GGUF files in llama_cpp_models_dir that no model uses (as file, mmproj or
+# .gguf value in settings) are removed.
 # llama_cpp_models:
 #   - name: qwen3-reranker-0.6b
 #     file: qwen3-reranker-0.6b-q8_0.gguf
@@ -62,6 +65,14 @@ llama_cpp_preset_defaults:
 #     settings:
 #       reranking: true
 #       load-on-startup: false
+#   - name: gemma-4-26b-a4b
+#     file: gemma-4-26B-A4B-it-UD-Q4_K_XL.gguf
+#     url: https://huggingface.co/unsloth/gemma-4-26B-A4B-it-GGUF/resolve/main/gemma-4-26B-A4B-it-UD-Q4_K_XL.gguf
+#     sha256: ef728c8e0c337fd1067b947af006e38a9ef2419e56feced4fd29b4bf0636e30c
+#     mmproj:
+#       file: gemma-4-26B-A4B-it-mmproj-F16.gguf
+#       url: https://huggingface.co/unsloth/gemma-4-26B-A4B-it-GGUF/resolve/main/mmproj-F16.gguf
+#       sha256: 418a6d8723067cd712235facbbc5cba6c8fbbd413fc1292d2aace5a027d5a42f
 llama_cpp_models: []
 
 # nginx vhost (nginx_mono)

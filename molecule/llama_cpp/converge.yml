@@ -39,6 +39,11 @@
       - name: stories-manual
         file: stories-manual.gguf
         sha256: 270CBA1BD5109F42D03350F60406024560464DB173C0E387D91F0426D3BD256D
+        # stands in for a projector, the model is never loaded
+        mmproj:
+          file: stories-mmproj.gguf
+          url: https://huggingface.co/ggml-org-dev/stories260K/resolve/main/stories260K.gguf
+          sha256: 270cba1bd5109f42d03350f60406024560464db173c0e387d91f0426d3bd256d
         settings:
           ctx-size: 512
           load-on-startup: false

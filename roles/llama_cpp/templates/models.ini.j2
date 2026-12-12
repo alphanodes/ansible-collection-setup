@@ -10,6 +10,9 @@ version = 1
 
 [{{ model.name }}]
 model = {{ llama_cpp_models_dir }}/{{ model.file }}
+{% if model.mmproj is defined %}
+mmproj = {{ llama_cpp_models_dir }}/{{ model.mmproj.file }}
+{% endif %}
 {% for key, value in (model.settings | default({})).items() %}
 {{ key }} = {{ (value | string | lower) if value is boolean else value }}
 {% endfor %}
