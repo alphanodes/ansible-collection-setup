@@ -4,24 +4,9 @@
   }
 
 {% if instance.block_security_scanners | default(nginx_block_security_scanners) | bool %}
-  # Deny self-declared internet scanners
-  if ($security_scanner) {
-    return 444;
-  }
+{# include drops the trailing newline of the file, so two empty lines keep one #}
+{% include 'includes/security_scanners.inc.j2' %}
 
-  # Deny injection probes hidden in request headers
-  if ($security_probe) {
-    return 444;
-  }
-
-  if ($security_probe_parsed) {
-    return 444;
-  }
-
-  # Deny multipart requests without a body
-  if ($bodyless_multipart) {
-    return 444;
-  }
 
 {% endif %}
 {% if instance.block_ai_crawlers | default(nginx_block_ai_crawlers) | bool %}

@@ -90,6 +90,14 @@ server {
   {% for loc in m.locations %}
 
   location {{ loc.location }} {
+{% if loc.block_security_scanners | default(m.block_security_scanners | default(nginx_block_security_scanners)) | bool %}
+{# include drops the trailing newline of the file, so two empty lines keep one #}
+{% filter indent(2, first=True) %}
+{% include 'includes/security_scanners.inc.j2' %}
+{% endfilter %}
+
+
+{% endif %}
     proxy_http_version 1.1;
     proxy_set_header Host $host_with_port;
     proxy_set_header X-Real-IP $remote_addr;
@@ -117,6 +125,14 @@ server {
   {% else -%}
 
   location {{ m.location | default('/') }} {
+{% if m.block_security_scanners | default(nginx_block_security_scanners) | bool %}
+{# include drops the trailing newline of the file, so two empty lines keep one #}
+{% filter indent(2, first=True) %}
+{% include 'includes/security_scanners.inc.j2' %}
+{% endfilter %}
+
+
+{% endif %}
     proxy_http_version 1.1;
     proxy_set_header Host $host_with_port;
     proxy_set_header X-Real-IP $remote_addr;

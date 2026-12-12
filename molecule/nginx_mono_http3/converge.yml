@@ -65,8 +65,11 @@
                   - redirect.local
                 proxy_pass: 'http://127.0.0.1:3000'
                 locations:
+                  # Scanner blocking is on by default, the health check
+                  # stays open like the tracking endpoints of a Matomo proxy
                   - location: = /api/health
                     proxy_pass: 'http://127.0.0.1:3001'
+                    block_security_scanners: false
                   - location: /
                     proxy_pass: 'http://127.0.0.1:3000'
 

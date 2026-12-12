@@ -100,6 +100,10 @@ nginx_with_protection: true
 # have no use on any site, so they are blocked on every vhost by default.
 # Disable per vhost with block_security_scanners: false, e.g. while a
 # commissioned penetration test or security rating service is running.
+# Proxy mappings in nginx_vhosts block them too, independent of
+# nginx_with_protection. There the switch exists per mapping and per
+# mapping location (location wins), e.g. to keep tracking or API
+# endpoints open while the pages behind "/" are protected.
 # Scanners that fake a browser user agent are not covered here, the
 # fail2ban nginx-scan jail catches those by their request paths.
 nginx_block_security_scanners: true
@@ -138,6 +142,7 @@ nginx_security_scanner_user_agents:
   - Software Security Research
   - tttx\.net
   - visionheight\.com
+  - waf-checker-go
   - websecured\.io
   - WP-Safe-Scanner
   - zern-scanner

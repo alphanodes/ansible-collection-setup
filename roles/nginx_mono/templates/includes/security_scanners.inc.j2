@@ -1,0 +1,18 @@
+  # Deny self-declared internet scanners
+  if ($security_scanner) {
+    return 444;
+  }
+
+  # Deny injection probes hidden in request headers
+  if ($security_probe) {
+    return 444;
+  }
+
+  if ($security_probe_parsed) {
+    return 444;
+  }
+
+  # Deny multipart requests without a body
+  if ($bodyless_multipart) {
+    return 444;
+  }
