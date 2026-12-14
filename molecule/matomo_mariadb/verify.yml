@@ -306,14 +306,20 @@
         path: /srv/matomo/plugins/CustomVariables/marketplace-leftover.txt
       register: custom_variables_leftover
 
+    - name: Load the variables of the role
+      ansible.builtin.include_vars:
+        file: '{{ playbook_dir }}/../../roles/matomo/vars/main.yml'
+
     - name: Verify CustomVariables was installed from git with the pinned version
       ansible.builtin.assert:
         that:
           - custom_variables_git.stat.exists
           - not custom_variables_leftover.stat.exists
           - custom_variables_foreign_owner.stdout | length == 0
-          - (custom_variables_plugin_json.content | b64decode | from_json).version == '6.0.1'
-        fail_msg: CustomVariables was not installed from git with version 6.0.1 and owner www-data
+          - (custom_variables_plugin_json.content | b64decode | from_json).version == matomo_available_plugins.CustomVariables.version
+        fail_msg: >-
+          CustomVariables was not installed from git with version
+          {{ matomo_available_plugins.CustomVariables.version }} and owner www-data
 
     - name: Activate CustomVariables again with matomo console
       ansible.builtin.command:
