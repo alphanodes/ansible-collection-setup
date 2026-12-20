@@ -13,7 +13,8 @@ php_cli_block_phpdbg: true
 # Install PHP from packages.sury.org (Debian only), e.g. to run a php_version
 # the distribution does not ship. Only php<php_version>* and php-common are
 # taken from sury, all other sury packages are pinned to priority 1, so
-# libraries keep coming from Debian.
+# libraries keep coming from Debian. Only exception is libpcre2, because sury
+# PHP builds can depend on a newer version than the distribution provides.
 # Add 'origin=deb.sury.org,codename=${distro_codename}' to
 # unattended_extra_origins_patterns to install PHP security updates automatically.
 php_sury_enabled: false
