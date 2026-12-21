@@ -18,8 +18,8 @@ matomo_available_plugins:
     use_git: true
     repo: https://github.com/matomo-org/plugin-LoginLdap.git
     download: https://github.com/matomo-org/plugin-LoginLdap/archive/%%version%%.tar.gz
-    version: 6.0.10
-    branch: 6.0.10
+    version: 6.0.11
+    branch: 6.0.11
   MarketingCampaignsReporting:
     use_git: true
     repo: https://github.com/matomo-org/plugin-MarketingCampaignsReporting.git
