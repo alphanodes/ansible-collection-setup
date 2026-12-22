@@ -93,8 +93,6 @@
       register: queue_config_file
 
     - name: Symlink to SolidQueue configuration - {{ redmine_instance_name }}
-      become: false
-      become_user: '{{ redmine_user }}'
       ansible.builtin.file:
         src: '{{ redmine_config_dir }}/queue.yml'
         dest: '{{ redmine_app_dir }}/config/queue.yml'

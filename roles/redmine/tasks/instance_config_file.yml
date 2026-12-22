@@ -26,6 +26,4 @@
     src: '{{ redmine_config_dir }}/{{ redmine_config_template.name }}'
     dest: '{{ redmine_app_dir }}/config/{{ redmine_config_template.name }}'
     state: link
-  become: false
-  become_user: '{{ redmine_user }}'
   when: redmine_config_template.link

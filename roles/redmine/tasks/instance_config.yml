@@ -58,8 +58,6 @@
         src: '{{ redmine_config_dir }}/storage.yml'
         dest: '{{ redmine_app_dir }}/config/storage.yml'
         state: link
-      become: false
-      become_user: '{{ redmine_user }}'
 
 - name: Merge projects block
   when: redmine_instance.merge_projects_config is defined
@@ -90,8 +88,6 @@
         src: '{{ redmine_config_dir }}/merge_projects.rb'
         dest: '{{ redmine_app_dir }}/config/merge_projects.rb'
         state: link
-      become: false
-      become_user: '{{ redmine_user }}'
 
 - name: Database configuration block
   when: redmine_instance.no_db_config_file is undefined or not redmine_instance.no_db_config_file
@@ -122,5 +118,3 @@
         src: '{{ redmine_config_dir }}/database.yml'
         dest: '{{ redmine_app_dir }}/config/database.yml'
         state: link
-      become: false
-      become_user: '{{ redmine_user }}'
