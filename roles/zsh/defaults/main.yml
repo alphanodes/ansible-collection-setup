@@ -25,6 +25,11 @@ zsh_starship_binary_path: /usr/local/bin/starship
 
 zsh_user: root
 
+# SSH login user of hosts where ansible does not log in as root. If the role
+# runs for root, this user gets the same .zshrc and starship config, with
+# "alias u" via sudo
+zsh_login_user: "{{ ansible_user | default('root') }}"
+
 zsh_default_shell: true
 
 # used in .zshrc

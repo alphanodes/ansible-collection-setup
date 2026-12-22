@@ -16,6 +16,12 @@
         home: /srv/zshruby
         shell: /usr/bin/zsh
 
+    - name: Create login test user (like the SSH login user on non-root hosts)
+      ansible.builtin.user:
+        name: zshlogin
+        home: /home/zshlogin
+        shell: /usr/bin/zsh
+
     - name: Install ruby and php for the language prompt segments
       ansible.builtin.apt:
         name:
@@ -103,6 +109,8 @@
   roles:
     - role: alphanodes.setup.common
     - role: alphanodes.setup.zsh
+      vars:
+        zsh_login_user: zshlogin
 
   post_tasks:
     - name: Check powerlevel10k is kept while a .zshrc still uses it

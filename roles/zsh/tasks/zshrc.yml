@@ -38,6 +38,36 @@
   become: true
   become_user: '{{ zsh_user }}'
 
+- name: Configure zsh for login user {{ zsh_login_user }}
+  when:
+    - zsh_user == 'root'
+    - zsh_login_user != 'root'
+  vars:
+    zsh_for_login_user: true
+    zsh_login_home: "{{ ansible_facts['getent_passwd'][zsh_login_user][4] }}"
+  block:
+    - name: Read account of login user {{ zsh_login_user }}
+      ansible.builtin.getent:
+        database: passwd
+        key: '{{ zsh_login_user }}'
+
+    - name: Configure .zshrc for login user {{ zsh_login_user }}
+      ansible.builtin.template:
+        src: zshrc.j2
+        dest: '{{ zsh_login_home }}/.zshrc'
+        owner: '{{ zsh_login_user }}'
+        group: "{{ ansible_facts['getent_passwd'][zsh_login_user][2] }}"
+        mode: '0644'
+
+    - name: Configure .starship.toml for login user {{ zsh_login_user }}
+      ansible.builtin.template:
+        src: starship.toml.j2
+        dest: '{{ zsh_login_home }}/.starship.toml'
+        owner: '{{ zsh_login_user }}'
+        group: "{{ ansible_facts['getent_passwd'][zsh_login_user][2] }}"
+        mode: '0644'
+      when: zsh_with_starship
+
 - name: Include powerlevel10k cleanup tasks
   ansible.builtin.include_tasks: powerlevel10k_cleanup.yml
   vars:

@@ -53,6 +53,33 @@
       loop:
         - /root/.zshrc
         - /srv/zshruby/.zshrc
+        - /home/zshlogin/.zshrc
+
+    - name: Check config files of login user
+      ansible.builtin.stat:
+        path: '{{ item }}'
+      register: login_user_files
+      loop:
+        - /home/zshlogin/.zshrc
+        - /home/zshlogin/.starship.toml
+
+    - name: Assert config files of login user exist and belong to it
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists
+          - item.stat.pw_name == 'zshlogin'
+          - item.stat.gr_name == 'zshlogin'
+      loop: '{{ login_user_files.results }}'
+      loop_control:
+        label: '{{ item.item }}'
+
+    - name: Read zshrc of login user and ruby test user
+      ansible.builtin.slurp:
+        path: '{{ item }}'
+      register: user_zshrcs
+      loop:
+        - /home/zshlogin/.zshrc
+        - /srv/zshruby/.zshrc
 
     - name: Read starship init in root zshrc
       ansible.builtin.slurp:
@@ -63,6 +90,13 @@
       ansible.builtin.assert:
         that:
           - "'eval \"$(starship init zsh)\"' in (root_zshrc.content | b64decode)"
+
+    - name: Assert update alias is plain for root, via sudo for the login user and missing for service users
+      ansible.builtin.assert:
+        that:
+          - "'alias u=\"apt update && apt upgrade\"' in (root_zshrc.content | b64decode)"
+          - "'alias u=\"sudo apt update && sudo apt upgrade\"' in (user_zshrcs.results[0].content | b64decode)"
+          - "'alias u=' not in (user_zshrcs.results[1].content | b64decode)"
 
     - name: Render root prompt
       ansible.builtin.command: /usr/local/bin/starship prompt

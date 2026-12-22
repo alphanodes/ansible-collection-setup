@@ -31,7 +31,9 @@ zstyle ':completion:*:kill:*' command 'ps -u $USER -o pid,%cpu,tty,cputime,cmd'
 
 eval `dircolors /etc/DIR_COLORS`
 
-{% if zsh_user == 'root' %}
+{% if zsh_for_login_user | default(false) %}
+alias u="sudo apt update && sudo apt upgrade"
+{% elif zsh_user == 'root' %}
 alias u="apt update && apt upgrade"
 {% endif %}
 
