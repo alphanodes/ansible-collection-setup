@@ -5,8 +5,8 @@
 - name: Ensure Zabbix API credentials are configured
   ansible.builtin.assert:
     that:
-      - zabbix_api_pass | length > 0
-    fail_msg: zabbix_api_pass is required if zabbix_agent_server_api is enabled
+      - zabbix_api_token | length > 0 or zabbix_api_pass | length > 0
+    fail_msg: zabbix_api_token or zabbix_api_pass is required if zabbix_agent_server_api is enabled
     quiet: true
   when: zabbix_agent_server_api and not zabbix_agent_remove
   tags:
