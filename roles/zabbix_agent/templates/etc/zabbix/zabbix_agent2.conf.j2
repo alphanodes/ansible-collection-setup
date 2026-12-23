@@ -378,6 +378,9 @@ ControlSocket={{ zabbix_agent_control_socket }}
 # Mandatory: yes, if TLS certificate or PSK parameters are defined (even for 'unencrypted' connection)
 # Default:
 # TLSConnect=unencrypted
+{% if zabbix_agent_tls_psk | length > 0 %}
+TLSConnect=psk
+{% endif %}
 
 ### Option: TLSAccept
 #	What incoming connections to accept.
@@ -389,6 +392,9 @@ ControlSocket={{ zabbix_agent_control_socket }}
 # Mandatory: yes, if TLS certificate or PSK parameters are defined (even for 'unencrypted' connection)
 # Default:
 # TLSAccept=unencrypted
+{% if zabbix_agent_tls_psk | length > 0 %}
+TLSAccept={{ 'psk' if zabbix_agent_tls_psk_required else 'unencrypted,psk' }}
+{% endif %}
 
 ### Option: TLSCAFile
 #	Full pathname of a file containing the top-level CA(s) certificates for
@@ -439,6 +445,9 @@ ControlSocket={{ zabbix_agent_control_socket }}
 # Mandatory: no
 # Default:
 # TLSPSKIdentity=
+{% if zabbix_agent_tls_psk | length > 0 %}
+TLSPSKIdentity={{ zabbix_agent_tls_psk_identity }}
+{% endif %}
 
 ### Option: TLSPSKFile
 #	Full pathname of a file containing the pre-shared key.
@@ -446,6 +455,9 @@ ControlSocket={{ zabbix_agent_control_socket }}
 # Mandatory: no
 # Default:
 # TLSPSKFile=
+{% if zabbix_agent_tls_psk | length > 0 %}
+TLSPSKFile={{ zabbix_agent_tls_psk_file }}
+{% endif %}
 
 ####### PLUGIN-SPECIFIC PARAMETERS #######
 

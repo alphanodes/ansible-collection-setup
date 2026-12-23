@@ -208,12 +208,33 @@
     - redmine_ignore
   when: not redmine_installed
 
+- name: Install the pre-shared key
+  ansible.builtin.template:
+    src: etc/zabbix/zabbix_agent2.psk.j2
+    dest: '{{ zabbix_agent_tls_psk_file }}'
+    owner: zabbix
+    group: zabbix
+    mode: '0400'
+  diff: false
+  no_log: true
+  register: zabbix_agent_psk_file
+  notify: Restart zabbix-agent
+  when: zabbix_agent_tls_psk | length > 0
+
 - name: Update zabbix-agent configuration
   ansible.builtin.template:
     src: etc/zabbix/zabbix_agent2.conf.j2
     dest: /etc/zabbix/zabbix_agent2.conf
     mode: '0644'
+  register: zabbix_agent_config
   notify: Restart zabbix-agent
+
+- name: Remove the pre-shared key, if not used
+  ansible.builtin.file:
+    path: '{{ zabbix_agent_tls_psk_file }}'
+    state: absent
+  register: zabbix_agent_psk_removed
+  when: zabbix_agent_tls_psk | length == 0
 
 # UserParameters live in /etc/zabbix/zabbix_agent2.d, never in the main
 # configuration, in one file per role or group named after it. A file name
@@ -368,6 +389,20 @@
     mode: '0440'
     # A broken file in sudoers.d disables sudo on the whole host
     validate: visudo -cf %s
+
+# The handler runs at the end of the play, but the API tasks tell the server
+# right away how to connect. Restart here, so both sides switch together.
+- name: Restart zabbix-agent for changed encryption
+  when: zabbix_agent_psk_removed is changed or (zabbix_agent_tls_psk | length > 0 and (zabbix_agent_psk_file is changed or zabbix_agent_config is changed))
+  block:
+    - name: Validate the agent configuration with the changed encryption
+      ansible.builtin.command: zabbix_agent2 -T
+      changed_when: false
+
+    - name: Restart zabbix-agent with the changed encryption
+      ansible.builtin.systemd_service:
+        name: zabbix-agent2
+        state: restarted
 
 - name: Start the zabbix-agent2 service
   ansible.builtin.systemd_service:

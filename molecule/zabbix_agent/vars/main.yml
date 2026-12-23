@@ -10,6 +10,12 @@ zabbix_server_vhost: "zabbix.example.com"
 # Disable API tasks for testing (no Zabbix server available)
 zabbix_agent_server_api: false
 
+# Encrypted connections only, verify connects from localhost
+zabbix_agent_server: 127.0.0.1
+zabbix_agent_hostname: molecule
+zabbix_agent_tls_psk: "{{ 'molecule' | hash('sha256') }}"
+zabbix_agent_tls_psk_required: true
+
 # The collection ships empty journal pattern lists, test with a minimal set
 zabbix_agent_journalctl_keywords:
   - error

@@ -89,6 +89,12 @@
     visible_name: "{{ zabbix_visible_hostname | default(inventory_hostname) }}"
     description: "{{ zabbix_agent_description | default(host_description) | default(omit) }}"
     tags: "{{ zabbix_agent_tags if zabbix_agent_tags | length > 0 else omit }}"
+    # 1 = unencrypted, 2 = PSK, 3 = both. Zabbix does not return the key, so
+    # with a key the module updates the host on every run.
+    tls_connect: "{{ 2 if zabbix_agent_tls_psk | length > 0 else 1 }}"
+    tls_accept: "{{ 1 if zabbix_agent_tls_psk | length == 0 else (2 if zabbix_agent_tls_psk_required else 3) }}"
+    tls_psk_identity: "{{ zabbix_agent_tls_psk_identity if zabbix_agent_tls_psk | length > 0 else omit }}"
+    tls_psk: "{{ zabbix_agent_tls_psk if zabbix_agent_tls_psk | length > 0 else omit }}"
   when:
     - zabbix_api_create_hosts | bool
   vars:

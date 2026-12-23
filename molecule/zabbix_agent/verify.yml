@@ -29,6 +29,43 @@
       register: zabbix_conf
       failed_when: not zabbix_conf.stat.exists
 
+    - name: Check only the agent can read the pre-shared key
+      ansible.builtin.stat:
+        path: /etc/zabbix/zabbix_agent2.psk
+      register: zabbix_psk
+      failed_when: zabbix_psk.stat.mode != '0400' or zabbix_psk.stat.pw_name != 'zabbix'
+
+    - name: Connect with the right and a wrong pre-shared key
+      ansible.builtin.command:
+        cmd: >-
+          openssl s_client -connect 127.0.0.1:10050 -tls1_2 -cipher PSK
+          -psk_identity molecule -psk {{ item | hash('sha256') }}
+        stdin: ''
+      loop:
+        - molecule
+        - wrong
+      register: zabbix_psk_connect
+      changed_when: false
+      failed_when: (zabbix_psk_connect.rc == 0) != (item == 'molecule')
+
+    - name: Request agent.ping without encryption
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -c
+          - |
+            import socket, struct
+            key = b'agent.ping'
+            s = socket.create_connection(('127.0.0.1', 10050), 5)
+            try:
+                s.sendall(b'ZBXD\x01' + struct.pack('<II', len(key), 0) + key)
+                print(len(s.recv(100)))
+            except ConnectionResetError:
+                print(0)
+      register: zabbix_unencrypted
+      changed_when: false
+      failed_when: zabbix_unencrypted.stdout != '0'
+
     - name: Check zabbix addons directory exists
       ansible.builtin.stat:
         path: /usr/share/zabbix_addons/scripts

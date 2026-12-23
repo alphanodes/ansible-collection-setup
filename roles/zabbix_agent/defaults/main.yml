@@ -34,6 +34,20 @@ zabbix_agent_control_socket: /run/zabbix/agent.sock
 zabbix_agent_plugin_socket: /run/zabbix/agent.plugin.sock
 zabbix_agent_deny_key: 'system.run[*]'
 
+# Pre-shared key (32 to 512 hex digits) to encrypt and authenticate the
+# connections between agent and server in both directions. The ports stay the
+# same. The role also sets it for the host in Zabbix (zabbix_api_create_hosts).
+# Use another key for every host, e.g. derived from one random secret:
+#   "{{ (my_psk_secret ~ inventory_hostname) | hash('sha256') }}"
+# An empty key switches back to unencrypted connections.
+zabbix_agent_tls_psk: ''
+# Has to be unique for every key in Zabbix, is sent unencrypted
+zabbix_agent_tls_psk_identity: '{{ zabbix_agent_hostname }}'
+# With false, agent and server still accept unencrypted connections too. Set it
+# to true after the first run with a key, if the host still delivers values:
+# only then nobody else can request the checks of the host or send values for it.
+zabbix_agent_tls_psk_required: false
+
 zabbix_agent_packages:
   - libxml2-utils
   - sudo

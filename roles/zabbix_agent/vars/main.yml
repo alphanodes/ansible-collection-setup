@@ -1,6 +1,8 @@
 ---
 zabbix_apt_key_file: /etc/apt/trusted.gpg.d/zabbix.gpg
 
+zabbix_agent_tls_psk_file: /etc/zabbix/zabbix_agent2.psk
+
 # All UserParameter groups of this role, each a file <group>.conf in
 # /etc/zabbix/zabbix_agent2.d. The role removes the files of the groups that
 # are not active on a host. A dropped group goes to zabbix_cleanup_files.

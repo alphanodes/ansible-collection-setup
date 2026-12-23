@@ -13,6 +13,18 @@
     - zabbix
     - zabbix-agent
 
+- name: Ensure the pre-shared key is valid
+  ansible.builtin.assert:
+    that:
+      - zabbix_agent_tls_psk is match('^([0-9a-fA-F]{2}){16,256}$')
+      - zabbix_agent_tls_psk_identity | length > 0
+    fail_msg: zabbix_agent_tls_psk needs 32 to 512 hex digits (an even number) and zabbix_agent_tls_psk_identity a value
+    quiet: true
+  when: zabbix_agent_tls_psk | length > 0 and not zabbix_agent_remove
+  tags:
+    - zabbix
+    - zabbix-agent
+
 - name: Include setup tasks
   ansible.builtin.include_tasks: setup.yml
   tags:
