@@ -14,5 +14,7 @@ zabbix_server_timescaledb_tables:
   - {table: history_text, column: clock, interval: 86400}
   - {table: history_str, column: clock, interval: 86400}
   - {table: history_bin, column: clock, interval: 86400}
+  # since Zabbix 8.0
+  - {table: history_json, column: clock, interval: 86400}
   - {table: trends, column: clock, interval: 2592000}
   - {table: trends_uint, column: clock, interval: 2592000}

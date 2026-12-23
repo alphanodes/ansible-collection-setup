@@ -65,14 +65,33 @@
     login_db: '{{ zabbix_server_db_name }}'
   when: zabbix_server_with_timescaledb
 
-- name: Check if TimescaleDB hypertables are configured
+# A major upgrade of Zabbix can add history tables (e.g. history_json with 8.0),
+# so look for every table that is not a hypertable yet. The server creates new
+# tables on its first start after the upgrade: run the role again afterwards.
+# While this schema upgrade is running, dbversion has a development version
+# (e.g. 7050012), releases end with 0000. Nothing is migrated until it is done.
+- name: Get Zabbix tables which are not TimescaleDB hypertables yet
   become_user: postgres
   become: true
   community.postgresql.postgresql_query:
     login_db: '{{ zabbix_server_db_name }}'
-    query: "SELECT COUNT(*) FROM timescaledb_information.hypertables WHERE hypertable_name = 'history'"
+    query: >-
+      SELECT t.table_name
+      FROM information_schema.tables t
+      WHERE t.table_schema = 'public'
+      AND t.table_name = ANY(%(tables)s)
+      AND NOT EXISTS (
+      SELECT 1 FROM timescaledb_information.hypertables h
+      WHERE h.hypertable_schema = 'public' AND h.hypertable_name = t.table_name)
+      AND EXISTS (SELECT 1 FROM dbversion WHERE mandatory %% 10000 = 0)
+    named_args:
+      tables: "{{ (zabbix_server_timescaledb_tables | map(attribute='table') | list) + ['auditlog'] }}"
   register: zabbix_timescaledb_check
   when: zabbix_server_with_timescaledb
+
+- name: Set Zabbix tables to migrate to TimescaleDB
+  ansible.builtin.set_fact:
+    zabbix_timescaledb_missing: "{{ zabbix_timescaledb_check.query_result | default([]) | map(attribute='table_name') | list }}"
 
 - name: Stop zabbix-server for TimescaleDB migration
   ansible.builtin.systemd_service:
@@ -80,7 +99,7 @@
     state: stopped
   when:
     - zabbix_server_with_timescaledb
-    - zabbix_timescaledb_check.query_result[0].count == 0
+    - zabbix_timescaledb_missing | length > 0
 
 - name: Create cuid_timestamp function for TimescaleDB
   become_user: postgres
@@ -116,7 +135,7 @@
     executable: /bin/bash
   when:
     - zabbix_server_with_timescaledb
-    - zabbix_timescaledb_check.query_result[0].count == 0
+    - zabbix_timescaledb_missing | length > 0
 
 - name: Migrate Zabbix tables to TimescaleDB hypertables
   become_user: postgres
@@ -133,7 +152,7 @@
     label: "{{ item.table }}"
   when:
     - zabbix_server_with_timescaledb
-    - zabbix_timescaledb_check.query_result[0].count == 0
+    - item.table in zabbix_timescaledb_missing
 
 - name: Migrate auditlog to TimescaleDB hypertable
   become_user: postgres
@@ -148,8 +167,9 @@
     executable: /bin/bash
   when:
     - zabbix_server_with_timescaledb
-    - zabbix_timescaledb_check.query_result[0].count == 0
+    - "'auditlog' in zabbix_timescaledb_missing"
 
+# Only on the first setup, later on these are settings of the frontend
 - name: Configure Zabbix TimescaleDB settings
   become_user: postgres
   become: true
@@ -164,7 +184,7 @@
     executable: /bin/bash
   when:
     - zabbix_server_with_timescaledb
-    - zabbix_timescaledb_check.query_result[0].count == 0
+    - "'history' in zabbix_timescaledb_missing"
 
 - name: Verify TimescaleDB migration
   become_user: postgres
@@ -178,7 +198,7 @@
   register: zabbix_timescaledb_verify
   when:
     - zabbix_server_with_timescaledb
-    - zabbix_timescaledb_check.query_result[0].count == 0
+    - zabbix_timescaledb_missing | length > 0
 
 - name: Show TimescaleDB migration result
   ansible.builtin.debug:
@@ -191,7 +211,7 @@
     state: started
   when:
     - zabbix_server_with_timescaledb
-    - zabbix_timescaledb_check.query_result[0].count == 0
+    - zabbix_timescaledb_missing | length > 0
 
 - name: Check if pg_buffercache extension exists
   become_user: postgres

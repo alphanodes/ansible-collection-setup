@@ -47,3 +47,106 @@
     - name: Test nginx configuration syntax
       ansible.builtin.command: nginx -t
       changed_when: false
+
+    - name: Load the variables of the role
+      ansible.builtin.include_vars:
+        file: "{{ item }}"
+      loop:
+        - vars/main.yml
+        - ../../roles/zabbix_server/vars/main.yml
+
+    - name: Get the installed Zabbix release and the version of its schema
+      ansible.builtin.shell:
+        cmd: |
+          set -o pipefail
+          zabbix_server -V | head -n 1
+          runuser -u postgres -- psql -X -At -d zabbix -c 'SELECT mandatory FROM dbversion'
+        executable: /bin/bash
+      register: zabbix_release
+      changed_when: false
+
+    - name: Check the Zabbix release
+      ansible.builtin.assert:
+        that:
+          - zabbix_release.stdout_lines[0] is search('\) ' ~ (zabbix_version | regex_escape) ~ '\.')
+          - zabbix_release.stdout_lines[1] == zabbix_version | replace('.', '0') ~ '0000'
+        fail_msg: '{{ zabbix_release.stdout_lines }}'
+
+    # history_json exists since Zabbix 8.0
+    - name: Set expected hypertables
+      ansible.builtin.set_fact:
+        zabbix_hypertables_expected: >-
+          {{ ((zabbix_server_timescaledb_tables | map(attribute='table') | list) + ['auditlog'])
+          | difference(['history_json'] if zabbix_version is version('8.0', '<') else []) | sort }}
+
+    - name: Get hypertables
+      ansible.builtin.command: >-
+        runuser -u postgres -- psql -X -At -d zabbix
+        -c "SELECT hypertable_name FROM timescaledb_information.hypertables"
+      register: zabbix_hypertables
+      changed_when: false
+
+    - name: Check all history, trends and auditlog tables are hypertables
+      ansible.builtin.assert:
+        that:
+          - zabbix_hypertables.stdout_lines | sort == zabbix_hypertables_expected
+        fail_msg: '{{ zabbix_hypertables.stdout_lines | sort }} instead of {{ zabbix_hypertables_expected }}'
+
+    # A major upgrade of Zabbix adds new history tables as plain tables. Get
+    # that state with history_bin, which exists in all releases. During the
+    # schema upgrade the role must not touch it, afterwards it migrates it.
+    - name: Replace history_bin by a plain table during a schema upgrade
+      ansible.builtin.command: >-
+        runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -d zabbix
+        -c "CREATE TABLE history_plain (LIKE history_bin INCLUDING DEFAULTS INCLUDING INDEXES)"
+        -c "ALTER TABLE history_plain OWNER TO zabbix"
+        -c "DROP TABLE history_bin"
+        -c "ALTER TABLE history_plain RENAME TO history_bin"
+        -c "UPDATE dbversion SET mandatory = mandatory + 1"
+        -c "UPDATE settings SET value_str = '9d' WHERE name = 'compress_older'"
+      changed_when: true
+
+    - name: Get facts for the role
+      ansible.builtin.setup:
+
+    - name: Run the database tasks during the schema upgrade
+      ansible.builtin.include_role:
+        name: alphanodes.setup.zabbix_server
+        tasks_from: postgresql.yml
+
+    - name: Check nothing is migrated during the schema upgrade
+      ansible.builtin.assert:
+        that:
+          - zabbix_timescaledb_missing | length == 0
+
+    - name: Finish the schema upgrade
+      ansible.builtin.command: >-
+        runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -d zabbix
+        -c "UPDATE dbversion SET mandatory = mandatory - 1"
+      changed_when: true
+
+    - name: Run the database tasks after the schema upgrade
+      ansible.builtin.include_role:
+        name: alphanodes.setup.zabbix_server
+        tasks_from: postgresql.yml
+
+    - name: Check only the plain table is migrated
+      ansible.builtin.assert:
+        that:
+          - zabbix_timescaledb_missing == ['history_bin']
+
+    - name: Get hypertables, settings and the service state after the migration
+      ansible.builtin.command: '{{ item }}'
+      loop:
+        - runuser -u postgres -- psql -X -At -d zabbix -c "SELECT hypertable_name FROM timescaledb_information.hypertables"
+        - runuser -u postgres -- psql -X -At -d zabbix -c "SELECT value_str FROM settings WHERE name = 'compress_older'"
+        - systemctl is-active zabbix-server
+      register: zabbix_migrated
+      changed_when: false
+
+    - name: Check the table is a hypertable again and the settings are kept
+      ansible.builtin.assert:
+        that:
+          - zabbix_migrated.results[0].stdout_lines | sort == zabbix_hypertables_expected
+          - zabbix_migrated.results[1].stdout == '9d'
+          - zabbix_migrated.results[2].stdout == 'active'

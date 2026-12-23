@@ -1,6 +1,9 @@
 ---
 # Shared by converge and verify, which runs the role once more
 
+# Set ZABBIX_VERSION to test another release
+zabbix_version: "{{ lookup('ansible.builtin.env', 'ZABBIX_VERSION') | default('8.0', true) }}"
+
 # Zabbix configuration for testing
 zabbix_server_vhost: "zabbix.example.com"
 

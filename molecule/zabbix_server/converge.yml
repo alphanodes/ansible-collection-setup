@@ -2,32 +2,8 @@
 - name: Converge
   hosts: all
   become: true
-  vars:
-    # Zabbix Agent settings (dependency)
-    zabbix_agent_server_api: false
-    zabbix_agent_server_active: '127.0.0.1'
-    zabbix_host_groups:
-      - Linux servers
-    zabbix_link_templates:
-      - Linux by Zabbix agent
-
-    # nginx_mono configuration
-    nginx_with_ipv6: false
-    nginx_with_http3: false
-    nginx_with_protection: false
-    nginx_ssl_protocols: 'TLSv1.3'
-    hoster: 'local'
-
-    # SSL configuration - self-signed certificate for testing
-    ssl_certs:
-      - name: zabbix
-        provider: selfsigned
-        subject_common_name: zabbix.local
-
-    # Zabbix Server settings
-    zabbix_server_vhost_letsencrypt: false
-    zabbix_server_vhost_ssl_cert: zabbix
-    zabbix_vhost_for_zabbix: false
+  vars_files:
+    - vars/main.yml
 
   pre_tasks:
     - name: Include ssl role to create self-signed certificate
