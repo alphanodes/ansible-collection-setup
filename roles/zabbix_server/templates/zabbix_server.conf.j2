@@ -1143,3 +1143,17 @@ EnableGlobalScripts={{ zabbix_server_enable_global_scripts }}
 # Range: 0-1000
 # Default:
 # StartBrowserPollers=1
+{% if zabbix_version is version('8.0', '>=') %}
+
+####### Mobile devices #######
+
+### Option: EnableMobileDevices
+#	Enable mobile device support on Zabbix server.
+#		0 - disable
+#		1 - enable
+#
+# Mandatory: no
+# Default:
+# EnableMobileDevices=1
+EnableMobileDevices={{ zabbix_server_enable_mobile_devices }}
+{% endif %}

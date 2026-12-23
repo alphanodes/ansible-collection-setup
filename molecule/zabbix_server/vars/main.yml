@@ -34,3 +34,4 @@ ssl_certs:
 zabbix_server_vhost_letsencrypt: false
 zabbix_server_vhost_ssl_cert: zabbix
 zabbix_vhost_for_zabbix: false
+zabbix_server_enable_mobile_devices: 0

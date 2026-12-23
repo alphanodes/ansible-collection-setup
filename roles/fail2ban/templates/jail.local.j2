@@ -238,6 +238,16 @@ action  = {{ fail2ban_redmine_action | default(login_action) }}
 maxretry = {{ fail2ban_redmine_maxretry | default(fail2ban_login_maxretry) }}
 bantime  = {{ fail2ban_redmine_login_bantime | default(fail2ban_default_bantime) }}
 
+[zabbix-login]
+enabled = {{ 'true' if fail2ban_zabbix_login and nginx_access_log_file.stat.exists else 'false' }}
+port    = http,https
+backend = auto
+logpath  = %(nginx_access_log)s
+filter   = zabbix-login[api_clients="{{ fail2ban_zabbix_login_api_clients | join('|') }}"]
+action  = {{ fail2ban_zabbix_login_action | default(login_action) }}
+maxretry = {{ fail2ban_zabbix_login_maxretry | default(fail2ban_login_maxretry) }}
+bantime  = {{ fail2ban_zabbix_login_bantime | default(fail2ban_default_bantime) }}
+
 # Drupal jails read the journal, Drupal needs the core module syslog. PHP-FPM
 # logs as the site user (UID 1000 or above), so journald files these entries in
 # the user journal, which the default journal flags (SYSTEM_ONLY) never read.

@@ -120,6 +120,41 @@
         fail_msg: "{{ nginx_scan_regex.stdout }}"
         success_msg: "nginx-scan filter matches framework and exploit paths only"
 
+    - name: Check if zabbix-login jail is enabled
+      ansible.builtin.command: fail2ban-client status zabbix-login
+      changed_when: false
+
+    - name: Write sample access log for the zabbix-login filter
+      ansible.builtin.copy:
+        dest: /tmp/zabbix-login-sample.log
+        mode: '0644'
+        content: |
+          192.0.2.30 - - [25/Sep/2026:10:00:00 +0200] "POST /index.php HTTP/1.1" 200 2303 "-" "bot"
+          192.0.2.31 - - [25/Sep/2026:10:00:01 +0200] "POST /api_jsonrpc.php HTTP/1.1" 200 166 "-" "Mozilla/5.0" "-"
+          192.0.2.32 - - [25/Sep/2026:10:00:02 +0200] "POST /zabbix/api_jsonrpc.php HTTP/2.0" 200 152 "-" "python-requests/2.34.2" "-"
+          192.0.2.33 - - [25/Sep/2026:10:00:03 +0200] "POST /index.php HTTP/2.0" 302 0 "https://zabbix.example.com/" "visitor"
+          192.0.2.34 - - [25/Sep/2026:10:00:04 +0200] "POST /api_jsonrpc.php HTTP/2.0" 200 512 "https://zabbix.example.com/zabbix.php" "visitor" "-"
+          192.0.2.35 - - [25/Sep/2026:10:00:05 +0200] "POST /api_jsonrpc.php HTTP/1.1" 200 84 "-" "Python-urllib/3.13" "-"
+          192.0.2.36 - - [25/Sep/2026:10:00:06 +0200] "POST /api_jsonrpc.php HTTP/1.1" 200 84 "-" "ansible-httpget" "-"
+          192.0.2.37 - - [25/Sep/2026:10:00:07 +0200] "GET /index.php HTTP/1.1" 200 2303 "-" "visitor"
+          192.0.2.38 - - [25/Sep/2026:10:00:08 +0200] "POST /api_jsonrpc.php HTTP/1.1" 301 162 "-" "Mozilla/5.0"
+      changed_when: false
+
+    # Neither successful logins nor the frontend or known API clients match
+    - name: Test zabbix-login filter against sample lines
+      ansible.builtin.command: >-
+        fail2ban-regex /tmp/zabbix-login-sample.log
+        zabbix-login[api_clients="Python-urllib/|ansible-httpget"]
+      register: zabbix_login_regex
+      changed_when: false
+
+    - name: Verify zabbix-login filter matches only failed logins
+      ansible.builtin.assert:
+        that:
+          - "'Lines: 9 lines, 0 ignored, 3 matched, 6 missed' in zabbix_login_regex.stdout"
+        fail_msg: "{{ zabbix_login_regex.stdout }}"
+        success_msg: "zabbix-login filter matches failed logins only"
+
     - name: Get journalmatch of the drupal-honeypot jail
       ansible.builtin.command: fail2ban-client get drupal-honeypot journalmatch
       register: drupal_honeypot_journalmatch

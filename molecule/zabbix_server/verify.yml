@@ -55,6 +55,13 @@
         - vars/main.yml
         - ../../roles/zabbix_server/vars/main.yml
 
+    # An unknown option would keep an older server from starting
+    - name: Check the mobile device support is only configured with Zabbix 8.0 or later
+      ansible.builtin.command: grep -c '^EnableMobileDevices=0$' /etc/zabbix/zabbix_server.conf
+      register: mobile_devices
+      changed_when: false
+      failed_when: mobile_devices.stdout != ('1' if zabbix_version is version('8.0', '>=') else '0')
+
     - name: Get the installed Zabbix release and the version of its schema
       ansible.builtin.shell:
         cmd: |

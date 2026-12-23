@@ -23,6 +23,13 @@ fail2ban_nginx_http_auth: false
 fail2ban_postfix: false
 fail2ban_redmine_login: false
 
+# Ban IPs that guess passwords at the login form or the API of Zabbix. API
+# clients need to be excluded by their user agent (regex, matched at its start).
+fail2ban_zabbix_login: false
+fail2ban_zabbix_login_api_clients:
+  - Python-urllib/
+  - ansible-httpget
+
 fail2ban_roundcube_auth: false
 fail2ban_roundcube_auth_log: '{{ srv_path }}/roundcube/logs/errors.log'
 
