@@ -1049,6 +1049,12 @@
       changed_when: false
       failed_when: real_ip_monitoring_local.stdout != '200'
 
+    # fail2ban reads the access log, a long flush delays its bans
+    - name: Verify the access log is flushed after a few seconds by default
+      ansible.builtin.command: >-
+        grep -qF 'access_log /var/log/nginx/access.log main buffer=16k flush=5s;' /etc/nginx/nginx.conf
+      changed_when: false
+
     - name: Verify nginx.conf trusts the configured proxy
       ansible.builtin.shell: |
         set -o pipefail

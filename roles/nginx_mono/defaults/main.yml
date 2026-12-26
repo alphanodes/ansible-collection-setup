@@ -26,7 +26,9 @@ nginx_error_log: 'stderr warn'
 # e.g. access_log: '/var/log/nginx/catchall-access.log vhost'
 # Keep the "access.log" suffix on custom log files - fail2ban reads
 # /var/log/nginx/*access.log, so anything else silently drops out of the jails.
-nginx_access_log: '/var/log/nginx/access.log main buffer=16k flush=1m'
+# The buffer saves disk writes, but fail2ban sees requests only after the flush.
+# Keep flush short, a scan is often over within a minute.
+nginx_access_log: '/var/log/nginx/access.log main buffer=16k flush=5s'
 
 # Query parameters whose values are masked in all access log formats: only
 # the first 6 characters are logged, followed by "***". This keeps secrets out
