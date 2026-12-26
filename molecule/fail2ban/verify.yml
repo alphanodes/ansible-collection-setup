@@ -60,7 +60,42 @@
       ansible.builtin.command: fail2ban-client status nginx-http-auth
       register: nginx_jail_status
       changed_when: false
-      failed_when: false
+
+    # maxretry is 3 here: .50 has three failures, .51 only two
+    - name: Write sample nginx error log for the nginx-http-auth jail
+      ansible.builtin.copy:
+        dest: /tmp/nginx-error-sample.log
+        mode: '0644'
+        content: |
+          2026/09/25 10:00:00 [error] 1136#1136: *1 user "admin": password mismatch, client: 192.0.2.50, server: example.com, request: "GET / HTTP/1.1", host: "example.com"
+          2026/09/25 10:00:01 [error] 1136#1136: *2 user "root" was not found in "/etc/nginx/htpasswd", client: 192.0.2.50, server: example.com, request: "GET / HTTP/1.1", host: "example.com"
+          2026/09/25 10:00:02 [error] 1136#1136: *3 user "admin": password mismatch, client: 192.0.2.50, server: example.com, request: "GET / HTTP/2.0", host: "example.com"
+          2026/09/25 10:00:03 [error] 1136#1136: *4 user "admin": password mismatch, client: 192.0.2.51, server: example.com, request: "GET / HTTP/1.1", host: "example.com"
+          2026/09/25 10:00:04 [error] 1136#1136: *5 user "admin": password mismatch, client: 192.0.2.51, server: example.com, request: "GET / HTTP/1.1", host: "example.com"
+      changed_when: false
+
+    # nginx is not installed here, a transient unit of the same name writes to
+    # the journal through stderr like the real service
+    - name: Log the sample errors as nginx.service
+      ansible.builtin.command: >-
+        systemd-run --quiet --wait --collect --unit=nginx.service
+        --property=SyslogIdentifier=nginx
+        sh -c 'cat /tmp/nginx-error-sample.log >&2'
+      changed_when: false
+
+    - name: Wait until nginx-http-auth banned the address from the journal
+      ansible.builtin.command: fail2ban-client get nginx-http-auth banip
+      register: nginx_http_auth_banned
+      until: "'192.0.2.50' in nginx_http_auth_banned.stdout"
+      retries: 10
+      delay: 2
+      changed_when: false
+
+    - name: Verify nginx-http-auth did not ban below maxretry
+      ansible.builtin.assert:
+        that:
+          - "'192.0.2.51' not in nginx_http_auth_banned.stdout"
+        fail_msg: "{{ nginx_http_auth_banned.stdout }}"
 
     - name: Check if nginx-form jail is enabled
       ansible.builtin.command: fail2ban-client status nginx-form
@@ -123,6 +158,17 @@
     - name: Check if zabbix-login jail is enabled
       ansible.builtin.command: fail2ban-client status zabbix-login
       changed_when: false
+
+    - name: Get findtime of the zabbix-login jail
+      ansible.builtin.command: fail2ban-client get zabbix-login findtime
+      register: zabbix_login_findtime
+      changed_when: false
+
+    - name: Verify zabbix-login jail uses its own findtime
+      ansible.builtin.assert:
+        that:
+          - zabbix_login_findtime.stdout | trim == '14400'
+        fail_msg: "{{ zabbix_login_findtime.stdout }}"
 
     - name: Write sample access log for the zabbix-login filter
       ansible.builtin.copy:

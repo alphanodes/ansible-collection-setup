@@ -10,7 +10,8 @@ zabbix_export:
       name: Fail2ban
       description: |
         Checks that fail2ban is running and discovers all jails with the
-        number of banned IPs and its change.
+        number of banned IPs and its change. Warns if a jail has unusually
+        many banned IPs.
 
         This template requires the alphanodes.setup.fail2ban role with
         zabbix_monitoring: it installs the UserParameters fail2ban.discovery
@@ -65,6 +66,21 @@ zabbix_export:
               tags:
                 - tag: Application
                   value: Fail2ban
+              trigger_prototypes:
+                - uuid: 774b8de4bc3748c6a32aa1528782ebd1
+                  expression: 'min(/Fail2ban/fail2ban.status[{#JAIL}],30m)>{$FAIL2BAN.BANNED.MAX:"{#JAIL}"}'
+                  name: 'Fail2ban: Unusually many banned IPs in jail {#JAIL}'
+                  event_name: 'Fail2ban: {ITEM.LASTVALUE1} banned IPs in jail {#JAIL} (over {$FAIL2BAN.BANNED.MAX:"{#JAIL}"} for 30m)'
+                  priority: WARNING
+                  description: |
+                    Single bans are normal on public servers. This many at the
+                    same time indicate a distributed attack, or a filter that
+                    matches regular visitors. The threshold can be changed per
+                    host and jail with the macro
+                    {$FAIL2BAN.BANNED.MAX:"jail name"}.
+                  tags:
+                    - tag: scope
+                      value: security
           graph_prototypes:
             - uuid: b151e34af81548b1b92cf0a6b36cdee7
               name: 'Count of banned IPs on jail {#JAIL}'
@@ -83,6 +99,13 @@ zabbix_export:
       tags:
         - tag: application
           value: fail2ban
+      macros:
+        - macro: '{$FAIL2BAN.BANNED.MAX}'
+          value: '50'
+          description: 'Number of simultaneously banned IPs per jail before WARNING triggers.'
+        - macro: '{$FAIL2BAN.BANNED.MAX:"recidive"}'
+          value: '100'
+          description: 'Higher for the recidive jail, its bans last a week and accumulate.'
       valuemaps:
         - uuid: 249132609d114d21bf84a38a3c559bfd
           name: 'Service state'

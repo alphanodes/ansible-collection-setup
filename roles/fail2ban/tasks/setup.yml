@@ -23,12 +23,6 @@
       }}
     named_ssh_server_port: "{{ 'ssh' if fail2ban_sshd_port == '22' else fail2ban_sshd_port }}"
 
-- name: Get error log file info
-  ansible.builtin.stat:
-    path: /var/log/nginx/error.log
-    get_checksum: false
-  register: nginx_error_log_file
-
 - name: Get access log file info
   ansible.builtin.stat:
     path: /var/log/nginx/access.log
