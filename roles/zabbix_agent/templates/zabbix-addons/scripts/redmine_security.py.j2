@@ -15,8 +15,9 @@ thresholds are trigger macros of the Redmine template:
 - account_login.count, account_login.last: sign ins to an account that
   otherwise only uses its API key, with the value of the last one
 - password.retrieved, password.user: distinct password entries one user
-  retrieved with the REST API or MCP (the web interface is not logged), the
-  highest count of a user and the ID of that user
+  retrieved with the REST API or MCP (reading in the web interface is
+  normal use and not counted), the highest count of a user and the ID of
+  that user
 
 Counted are events of the lookback period (the removal for memberships).
 
@@ -33,14 +34,14 @@ import time
 # Channels of requests signed in with an API key
 API_CHANNELS = ('api', 'mcp')
 # Decrypted passwords handed out by redmine_passwords
-PASSWORD_RETRIEVALS = ('password_api_retrieved', 'password_mcp_retrieved')
+PASSWORD_RETRIEVED = 'password_retrieved'
 FIELDS = ('REPORTING_TYPE', 'REPORTING_CHANNEL', 'REPORTING_LOGGED_ID', 'REPORTING_VALUE', 'REPORTING_IP',
           'REPORTING_USER_ID')
 # Password failures in the browser are left out already by journalctl, a
 # brute force there would only make the output large
 MATCHES = ('REPORTING_TYPE=member_create', 'REPORTING_TYPE=member_destroy', 'REPORTING_TYPE=api_account_login',
            '+', 'REPORTING_TYPE=login_failure', 'REPORTING_VALUE=api_key',
-           '+', *(f'REPORTING_TYPE={name}' for name in PASSWORD_RETRIEVALS))
+           '+', f'REPORTING_TYPE={PASSWORD_RETRIEVED}', *(f'REPORTING_CHANNEL={name}' for name in API_CHANNELS))
 UNITS = {'s': 1, 'm': 60, 'h': 3600, 'd': 86400, 'w': 604800}
 # The value of a membership entry: "Name (ID): roles"
 PRINCIPAL = re.compile(r'^(.*?\(\d+\)):')
@@ -114,7 +115,7 @@ def counts(unit, member_window, lookback):
             ips.add(text(entry.get('REPORTING_IP')))
         elif message_type == 'api_account_login':
             logins.append(value)
-        elif message_type in PASSWORD_RETRIEVALS and logged_id and user_id:
+        elif message_type == PASSWORD_RETRIEVED and api and logged_id and user_id:
             # Distinct entries: a script reading the same password again and
             # again is no attack, reading many different ones is
             retrieved.setdefault(user_id, set()).add(logged_id)

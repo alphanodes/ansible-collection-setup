@@ -274,7 +274,7 @@ zabbix_export:
             key: 'redmine_security[puma-{$REDMINE_USER},{$REDMINE.SEC.MEMBER.WINDOW},{$REDMINE.SEC.LOOKBACK}]'
           history: 7d
           value_type: UNSIGNED
-          description: 'Highest number of distinct password entries one user retrieved with the REST API or MCP (redmine_passwords, reporting log types password_api_retrieved and password_mcp_retrieved) over {$REDMINE.SEC.LOOKBACK}. Reading in the web interface is not logged.'
+          description: 'Highest number of distinct password entries one user retrieved with the REST API or MCP (redmine_passwords, reporting log type password_retrieved with the channel api or mcp) over {$REDMINE.SEC.LOOKBACK}. Reading in the web interface is not counted.'
           preprocessing:
             - type: JSONPATH
               parameters:
@@ -399,7 +399,7 @@ zabbix_export:
       event_name: 'Redmine security: {ITEM.LASTVALUE1} with an API key'
       opdata: '{ITEM.LASTVALUE1}'
       priority: HIGH
-      description: 'One user retrieved more than {$REDMINE.SEC.PASSWORD.MAX} different password entries with the REST API or MCP, e.g. with a stolen API key. Check the reporting log of the user (Password retrieved via API or MCP, the user is /users/<ID> in Redmine) and the API key used.'
+      description: 'One user retrieved more than {$REDMINE.SEC.PASSWORD.MAX} different password entries with the REST API or MCP, e.g. with a stolen API key. Check the reporting log of the user (Password retrieved, channel REST API or MCP, the user is /users/<ID> in Redmine) and the API key used.'
       manual_close: 'NO'
       tags:
         - tag: scope

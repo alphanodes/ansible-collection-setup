@@ -401,13 +401,16 @@
         # Distinct password entries per user: user 11 reads six, one of them
         # twice; user 12 reads one entry twelve times, which is no attack
         def retrieve(user_id, password_id, channel):
-            send(REPORTING_TYPE=f'password_{channel}_retrieved', REPORTING_CHANNEL=channel,
+            send(REPORTING_TYPE='password_retrieved', REPORTING_CHANNEL=channel,
                  REPORTING_USER_ID=user_id, REPORTING_LOGGED_ID=password_id, REPORTING_VALUE=f'#{password_id}')
         for password_id, channel in (('501', 'api'), ('502', 'api'), ('503', 'api'), ('504', 'api'),
                                      ('505', 'mcp'), ('506', 'mcp'), ('501', 'mcp')):
             retrieve('11', password_id, channel)
         for _ in range(12):
             retrieve('12', '601', 'api')
+        # Reading in the browser is normal use, user 13 would have the most
+        for password_id in range(801, 809):
+            retrieve('13', str(password_id), 'web')
         # Without a user id never counted, it would have the most
         for password_id in ('701', '702', '703', '704', '705', '706', '707'):
             retrieve('', password_id, 'api')
