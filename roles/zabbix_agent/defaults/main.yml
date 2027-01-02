@@ -174,6 +174,14 @@ zabbix_agent_smart_device_types:
   - 'cciss,[0-9]'
 
 zabbix_agent_journalctl_since: "4 hours ago"
+# journalctl[*] leaves out the messages logged within this many seconds before
+# and after the last boot, so the shutdown and startup noise of a reboot does
+# not keep the alert open. Errors from before and after that are reported.
+# Services that fail to start are reported by the systemd checks, but an error
+# which a running service logs only once during this time goes unnoticed.
+# Checks of single units (journalctl_service, redmine_log) are not affected.
+# Set to 0 to report these messages as well.
+zabbix_agent_journalctl_boot_skip: 300
 # Maximum number of lines returned by journalctl[*]. The trigger only checks
 # for a non-empty value, the latest lines are enough for diagnosis and keep
 # the Zabbix text history small (values above 64 KB are truncated anyway).

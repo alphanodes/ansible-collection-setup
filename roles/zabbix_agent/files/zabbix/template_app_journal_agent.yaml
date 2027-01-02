@@ -23,7 +23,8 @@ zabbix_export:
         Keywords and ignore patterns are set in the inventory
         (zabbix_agent_journalctl_keywords, zabbix_agent_journalctl_ignore_all
         and the host-specific zabbix_agent_journalctl_ignore), the scanned
-        time window with zabbix_agent_journalctl_since.
+        time window with zabbix_agent_journalctl_since. Messages around the last
+        boot are left out (zabbix_agent_journalctl_boot_skip).
 
         Set the host macro {$JOURNAL.ALERT} to 0 to silence the trigger on a
         host that cannot run the check (e.g. an unsupported distribution).
@@ -47,7 +48,7 @@ zabbix_export:
           history: 2w
           trends: '0'
           value_type: TEXT
-          description: 'Journal lines of all units matching the error keywords within the configured time window (default: 4 hours), ignore patterns already applied. Empty means no errors.'
+          description: 'Journal lines of all units matching the error keywords within the configured time window (default: 4 hours) except those around the last boot, ignore patterns already applied. Empty means no errors.'
           preprocessing:
             # store only changes, the heartbeat stays below the nodata window of 40m
             - type: DISCARD_UNCHANGED_HEARTBEAT

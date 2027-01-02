@@ -28,6 +28,9 @@ zabbix_agent_journalctl_ignore_all:
   - 'status=deferred'
 zabbix_agent_redmine_log_ignore_all:
   - RoutingError
+# The host of the container can be booted just before the test (CI runner),
+# the default would hide the test messages then. Verify tests it separately.
+zabbix_agent_journalctl_boot_skip: 0
 # A Redmine host, so the Redmine UserParameters and pattern files exist
 redmine_instances:
   molecule: {}

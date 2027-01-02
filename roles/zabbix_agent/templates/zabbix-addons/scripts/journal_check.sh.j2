@@ -8,7 +8,8 @@
 # Usage: journal_check.sh <mode> [unit]
 #
 #  global        whole journal, Redmine puma units excluded (see redmine),
-#                limited to the latest lines
+#                limited to the latest lines and without the messages
+#                around the last boot
 #  service       single unit
 #  redmine       single Redmine puma unit with Redmine ignore patterns
 #  redmine_json  like redmine, with JSON output incl. code location
@@ -24,6 +25,7 @@ UNIT="$2"
 
 PATTERNS_DIR='{{ zabbix_agent_journal_patterns_dir }}'
 SINCE='{{ zabbix_agent_journalctl_since }}'
+BOOT_SKIP='{{ zabbix_agent_journalctl_boot_skip }}'
 
 require_unit(){
   if [ -z "$UNIT" ]; then
@@ -32,12 +34,31 @@ require_unit(){
   fi
 }
 
+# Journal of all units without the messages around the last boot. The whole
+# time window is returned, if the boot is older or a time cannot be determined.
+read_global_journal(){
+  local boot since_epoch
+  boot=$(awk '/^btime / { print $2 }' /proc/stat)
+  since_epoch=$(date -d "$SINCE" +%s 2>/dev/null)
+
+  if [ "$BOOT_SKIP" -eq 0 ] || [ -z "$boot" ] || [ -z "$since_epoch" ] \
+    || [ $((boot + BOOT_SKIP)) -le "$since_epoch" ]; then
+    journalctl {{ zabbix_agent_journalctl_global_options }} --since "$SINCE"
+    return
+  fi
+
+  if [ $((boot - BOOT_SKIP)) -gt "$since_epoch" ]; then
+    journalctl {{ zabbix_agent_journalctl_global_options }} --since "$SINCE" --until "@$((boot - BOOT_SKIP))"
+  fi
+  journalctl {{ zabbix_agent_journalctl_global_options }} --since "@$((boot + BOOT_SKIP))"
+}
+
 case "$MODE" in
   global)
     # Continuation lines of multiline entries (e.g. Rails backtraces) are
     # indented without the unit, so they inherit the puma exclusion of the
     # preceding entry line
-    journalctl {{ zabbix_agent_journalctl_global_options }} --since "$SINCE" 2>&1 \
+    read_global_journal 2>&1 \
       | awk '/^[^ ]/ { skip = ($0 ~ / puma-[^ ]+\.service\[/) } !skip' \
       | grep -Evi -f "$PATTERNS_DIR/ignore.list" \
       | grep -Ei -f "$PATTERNS_DIR/keywords.list" \

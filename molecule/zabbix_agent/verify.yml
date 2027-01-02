@@ -372,6 +372,46 @@
         fail_msg: "multiline journal check result is wrong: {{ journal_item.stdout }} / {{ journal_redmine_multiline.stdout }}"
         success_msg: "puma continuation lines stay out of journalctl[], other units and redmine_log keep them"
 
+    # The container shares the boot time with its host, so run copies of the
+    # script with a simulated boot time. The test messages are seconds old.
+    - name: Run journal check with a simulated boot time
+      ansible.builtin.shell: |
+        set -eo pipefail
+        echo "btime $(( $(date +%s) + {{ item.boot }} ))" > /tmp/journal_boot_stat
+        sed -e 's|/proc/stat|/tmp/journal_boot_stat|' \
+          -e "s|^BOOT_SKIP=.*|BOOT_SKIP='600'|" \
+          -e "s|^SINCE=.*|SINCE='{{ item.since }}'|" \
+          /usr/share/zabbix_addons/scripts/journal_check.sh > /tmp/journal_boot_check.sh
+        grep -q /tmp/journal_boot_stat /tmp/journal_boot_check.sh
+        grep -q "^BOOT_SKIP='600'" /tmp/journal_boot_check.sh
+        bash /tmp/journal_boot_check.sh {{ item.mode }}
+        rm -f /tmp/journal_boot_stat /tmp/journal_boot_check.sh
+      args:
+        executable: /bin/bash
+      loop:
+        - {name: messages around the boot, mode: global, boot: 0, since: 4 hours ago}
+        - {name: messages after the boot, mode: global, boot: -3600, since: 4 hours ago}
+        - {name: messages before the boot, mode: global, boot: 3600, since: 4 hours ago}
+        - {name: boot before the time window, mode: global, boot: -3600, since: tomorrow}
+        - {name: single unit around the boot, mode: service puma-molecule, boot: 0, since: 4 hours ago}
+      loop_control:
+        label: "{{ item.name }}"
+      register: journal_boot
+      changed_when: false
+
+    - name: Verify only the messages around a boot are left out of journalctl[]
+      ansible.builtin.assert:
+        that:
+          - "journal_marker.stdout not in journal_boot.results[0].stdout"
+          - "relay_warning in journal_boot.results[1].stdout"
+          - "relay_warning in journal_boot.results[2].stdout"
+          - "journal_marker.stdout not in journal_boot.results[3].stdout"
+          - "(journal_marker.stdout ~ ' puma error') in journal_boot.results[4].stdout"
+        fail_msg: "journal check around a boot is wrong: {{ journal_boot.results | map(attribute='stdout') | list }}"
+        success_msg: "journalctl[] leaves out messages around a boot only, unit checks keep them"
+      vars:
+        relay_warning: "{{ journal_marker.stdout }} relay warning: relayhost configuration problem"
+
     # redmine_reporting writes its entries with fields to the journal of the
     # puma unit. A unit of its own per run, so a second verify counts anew.
     - name: Write reporting log entries to the journal
